@@ -1,5 +1,5 @@
-const V = 'mots-v4';
-const SHELL = ['./', 'index.html', 'app.css?v=4', 'app.js?v=4', 'vendor/supabase.js', 'manifest.webmanifest', 'data/index.json', 'data/meta.json', 'icons/icon-192.png'];
+const V = 'mots-v5';
+const SHELL = ['./', 'index.html', 'app.css?v=5', 'app.js?v=5', 'vendor/supabase.js', 'manifest.webmanifest', 'data/index.json', 'data/meta.json', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

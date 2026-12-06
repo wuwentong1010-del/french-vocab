@@ -20,7 +20,9 @@ const spkBtn = (text, small) => `<button class="spk${small ? ' s' : ''}" data-sa
 /* ---------------- dates ---------------- */
 const pad = n => String(n).padStart(2, '0');
 const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const today = () => dstr(new Date());
+// A study day runs from 03:00 to 03:00 Paris time (Europe/Paris, follows summer time)
+const PARIS = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
+const today = () => PARIS.format(new Date(Date.now() - 3 * 3600e3));
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return dstr(d); };
 const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
 
@@ -263,9 +265,9 @@ const Home = {
     const left = c.s0 + c.s1;
     const eta = left ? addDays(td, Math.ceil(Math.max(0, left - Math.max(0, SET.dailyNew - tlog.n)) / SET.dailyNew) + (tlog.n >= SET.dailyNew ? 1 : 0)) : null;
     const etaTxt = eta ? (() => { const d = new Date(eta + 'T12:00:00'); return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`; })() : '已全部学完';
-    const now = new Date();
+    const now = new Date(td + 'T12:00:00');
     const wk = '日一二三四五六'[now.getDay()];
-    const h = now.getHours();
+    const h = new Date().getHours();
     const greet = h < 5 ? 'Bonne nuit.' : h < 18 ? 'Bonjour.' : 'Bonsoir.';
     const pct = x => (x / total * 100).toFixed(2) + '%';
     const newLeft = Math.max(0, SET.dailyNew - tlog.n);
