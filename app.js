@@ -189,12 +189,14 @@ function cardHTML(W, opts = {}) {
   const rec = P(W.id);
   const L = [], R = [];
   L.push(`<div class="word">${esc(W.w)}</div>`);
-  L.push(`<div class="wline"><span class="ipa">${esc(W.ipa)}</span>${spkBtn(W.w)}${W.forms && W.forms !== W.w ? `<span class="forms">${esc(W.forms)}</span>` : ''}</div>`);
+  L.push(`<div class="wline"><span class="ipa">${esc(W.ipa)}</span>${spkBtn(W.w)}${W.forms && W.forms !== W.w && !W.infl && !/^\(/.test(W.forms) ? `<span class="forms">${esc(W.forms)}</span>` : ''}</div>`);
   if (W.en) L.push(`<div class="engl">${esc(W.en)}</div>`);
   L.push('<h3>释义</h3>');
+  if (W.infl && W.infl.length) L.push(`<div class="infl">${W.infl.map(f => `<span class="k">${esc(f[0])}</span><span class="f">${esc(f[1])}</span>`).join('')}</div>`);
+  if (W.cx && W.cx.length) L.push(`<div class="cx"><div class="cxh">固定搭配</div>${W.cx.map(c => `<div class="c"><b>${esc(c[0])}</b>${c[2] ? '<sup class="star">*</sup>' : ''}<span>${esc(c[1])}</span></div>`).join('')}</div>`);
   W.blocks.forEach((b, bi) => {
     const lim = opts.all ? 999 : 5;
-    const items = b.senses.slice(0, lim).map(s => `<li><div class="zh">${s.lead ? `<span class="lead">${esc(s.lead)}</span>` : ''}${esc(s.zh)}</div>${s.x ? `<div class="ex">${spkBtn(s.x[0], 1)}<div class="t"><span class="fr">${esc(s.x[0])}</span><span class="cz">${esc(s.x[1])}</span></div></div>` : ''}</li>`).join('');
+    const items = b.senses.filter(s => !/^[(（]\d[)）]/.test(s.zh)).slice(0, lim).map(s => `<li><div class="zh">${s.lead ? `<span class="lead">${esc(s.lead)}</span>` : ''}${esc(s.zh)}</div>${s.x ? `<div class="ex">${spkBtn(s.x[0], 1)}<div class="t"><span class="fr">${esc(s.x[0])}</span><span class="cz">${esc(s.x[1])}</span></div></div>` : ''}</li>`).join('');
     L.push(`<div class="posblk"><div class="poshd">${esc(b.lead ? b.lead + ' ' : '')}${esc(b.pos)}<small>${esc(b.label || '')}</small></div><ol class="mean">${items}</ol>${b.senses.length > lim ? `<button class="more" data-all="1">展开全部 ${b.senses.length} 条 ${esc(b.pos)} 释义</button>` : ''}</div>`);
   });
   if (W.usage && W.usage.length) {
@@ -222,6 +224,7 @@ function cardHTML(W, opts = {}) {
   if (rel.mn) foot.push('助记：' + esc(rel.mn));
   if (rel.root) foot.push('词根：' + esc(rel.root));
   if (rel.ety) foot.push('词源：' + esc(rel.ety));
+  if (W.cx && W.cx.some(c => c[2])) foot.push('<span class="star">*</span> 固定搭配中带 * 的为词库外补充');
   if (foot.length) R.push(`<div class="foot">${foot.join('<br>')}</div>`);
   R.push(`<h3>我的笔记</h3><textarea class="mynote" data-note="${W.id}" placeholder="写点什么…">${esc(rec.note || '')}</textarea>`);
   const two = W.conj || rows.length > 2;

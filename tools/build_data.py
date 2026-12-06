@@ -415,3 +415,114 @@ noblk = sum(1 for W in words if not W['blocks'] or not any(b['senses'] for b in 
 nox = sum(1 for W in words for b in W['blocks'] for s in b['senses'] if not s.get('x'))
 tot = sum(1 for W in words for b in W['blocks'] for s in b['senses'])
 print('words', len(words), 'verbs w/ conj', nverb, 'no senses', noblk, 'senses', tot, 'without example', nox)
+
+# ---------- gender / number special forms (appended pass) ----------
+import unicodedata
+def strip_acc(s):
+    return ''.join(c for c in unicodedata.normalize('NFD', s) if unicodedata.category(c) != 'Mn')
+def apply_suffix(w, suf):
+    suf = suf.strip().lstrip('-~').strip()
+    if not suf:
+        return None
+    if len(suf) > 3 and strip_acc(suf[:3]) == strip_acc(w[:3]):
+        return suf
+    for j in range(len(suf) - 1, 1, -1):
+        if strip_acc(w).endswith(strip_acc(suf[:j])):
+            return w[:-j] + suf
+    if w[-1] in 'fx' and suf[0] in 'vs':
+        return w[:-1] + suf
+    return w + suf
+def plural_of(w, spec):
+    spec = spec.strip()
+    if spec.startswith('~'):
+        s = spec[1:]
+        if s == 'aux':
+            for e in ('ail', 'al'):
+                if w.endswith(e):
+                    return w[:-len(e)] + 'aux'
+        if s in ('s', 'x', 'es'):
+            return w + s
+        return apply_suffix(w, s)
+    return spec if re.match(r"^[%s'’\- ]+$" % LAT, spec) else None
+RAW = {i: clean(r[3]) for i, r in ZH.items()}
+cnt = 0
+for W in words:
+    w = W['w']; f = (W['forms'] or '').strip()
+    poss = [b['pos'] for b in W['blocks']]
+    is_adj = any(p.startswith('a.') for p in poss)
+    is_n = any(p.startswith('n.') for p in poss)
+    res = []
+    raw = RAW[W['id']][:160]
+    if re.search(r'f\.\s*sing\.|m\.\s*pl\.', f):
+        for lab, frm in re.findall(r'(f\.\s*sing\.|m\.\s*pl\.|f\.\s*pl\.|m\.\s*sing\.)\s*([%s\'’\-]+)' % LAT, f):
+            lab = re.sub(r'\s', '', lab)
+            res.append([{'f.sing.': '阴性', 'm.pl.': '阳性复数', 'f.pl.': '阴性复数', 'm.sing.': '阳性'}[lab], frm])
+    else:
+        fem = None
+        m = re.match(r"^([%s'’\- ]+?)\s*,\s*([%s\-~]+)\s*(?:;|$)" % (LAT, LAT), f)
+        if m and m.group(1).strip() == w:
+            suf = m.group(2)
+            fem = apply_suffix(w, suf)
+            if fem and fem != w + 'e':
+                res.append(['阴性', fem])
+        pl = None
+        pm = re.search(r'pl\.\s*([~%s][^\s;，,或)\[]*)(?:\s*\[[^\]]*\])?(?:\s*或\s*(~\w+))?' % LAT, f + ' ' + raw[:60])
+        cm = re.search(r'[（(]复数\s*([^)）]+)[)）]', raw[:80])
+        specs = []
+        if pm:
+            specs.append(pm.group(1)); 
+            if pm.group(2): specs.append(pm.group(2))
+        elif cm:
+            specs += [s.strip() for s in re.split(r'[,，]', cm.group(1))]
+        forms_pl = [x for x in (plural_of(w, s) for s in specs) if x]
+        if forms_pl:
+            special = any(x != w + 's' for x in forms_pl) or re.search(r'(al|ail|au|eu|ou)$', w)
+            if special:
+                lab = '阳性复数' if (fem and is_adj) else '复数'
+                res.append([lab, ' / '.join(dict.fromkeys(forms_pl))])
+        # rule-based when CSV gives nothing
+        if not res and not f:
+            if is_adj and ' ' not in w:
+                for e, r_ in (('eux', 'euse'), ('if', 'ive'), ('ien', 'ienne'), ('el', 'elle'), ('er', 'ère')):
+                    if w.endswith(e) and len(w) > len(e) + 2:
+                        res.append(['阴性', w[:-len(e)] + r_]); break
+            if (is_n or is_adj) and w.endswith('eau'):
+                res.append(['复数', w + 'x'])
+    MAN = {'beau': [['阴性', 'belle'], ['阳性复数', 'beaux'], ['元音前阳性', 'bel']], 'fou': [['阴性', 'folle'], ['元音前阳性', 'fol']], 'mou': [['阴性', 'molle']],
+           'blanc': [['阴性', 'blanche']], 'frais': [['阴性', 'fraîche']], 'sec': [['阴性', 'sèche']], 'long': [['阴性', 'longue']], 'doux': [['阴性', 'douce']],
+           'faux': [['阴性', 'fausse']], 'roux': [['阴性', 'rousse']], 'gentil': [['阴性', 'gentille']], 'gros': [['阴性', 'grosse']], 'bas': [['阴性', 'basse']],
+           'gras': [['阴性', 'grasse']], 'épais': [['阴性', 'épaisse']], 'public': [['阴性', 'publique']], 'grec': [['阴性', 'grecque']], 'favori': [['阴性', 'favorite']],
+           'malin': [['阴性', 'maligne']], 'bénin': [['阴性', 'bénigne']], 'œil': [['复数', 'yeux']], 'ciel': [['复数', 'cieux / ciels']], 'aïeul': [['复数', 'aïeux / aïeuls']],
+           'franc': [['阴性', 'franche']], 'jumeau': [['阴性', 'jumelle'], ['阳性复数', 'jumeaux']], 'copain': [['阴性', 'copine']], 'turc': [['阴性', 'turque']], 'frais': [['阴性', 'fraîche']]}
+    if w in MAN and (is_adj or is_n):
+        res = [list(r) for r in MAN[w]]
+    if res:
+        W['infl'] = res; cnt += 1
+for k in range(0, len(words), CH):
+    chunk = {W['id']: W for W in words[k:k + CH]}
+    json.dump(chunk, open(os.path.join(out, 'w%02d.json' % (k // CH)), 'w'), ensure_ascii=False, separators=(',', ':'))
+print('words with special gender/number forms', cnt)
+
+# ---------- verb constructions ----------
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from constr import extract as _cx
+from constr_extra import EXTRA
+nc = 0
+for W in words:
+    if not any(b['pos'].startswith('v.') for b in W['blocks']):
+        continue
+    got = _cx(W['w'], ZH[W['id']][3])
+    got = [c for c in got if re.search(r"\b(à|de|d'|sur|pour|avec|contre|en|par|dans|chez|vers|que)\b|\+ inf", c[0])]
+    ex = [[c[0], c[1], 1] for c in EXTRA.get(W['w'], [])]
+    # extra (curated) first, then CSV-only patterns not already covered by the same preposition
+    def key(c):
+        m = re.search(r"\b(à|de|sur|pour|avec|contre|en|par|que)\b|\+ inf", c)
+        return (c.startswith(('se ', "s'")), m.group(0) if m else '')
+    keys = {key(c[0]) for c in ex}
+    res = ex + [[c[0], c[1], 0] for c in got if key(c[0]) not in keys]
+    if res:
+        W['cx'] = res[:6]; nc += 1
+for k in range(0, len(words), CH):
+    chunk = {W['id']: W for W in words[k:k + CH]}
+    json.dump(chunk, open(os.path.join(out, 'w%02d.json' % (k // CH)), 'w'), ensure_ascii=False, separators=(',', ':'))
+print('verbs with constructions', nc)
