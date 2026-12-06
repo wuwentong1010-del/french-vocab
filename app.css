@@ -61,6 +61,7 @@ table.conj tr:last-child td{border-bottom:none}
 /* quiz states */
 .qword{font-size:2.8rem;line-height:1.05;font-weight:500;margin-top:18px;word-break:break-word}
 .qex{margin-top:22px;font-size:1.15rem;line-height:1.45;padding:12px 14px;background:var(--card);border:1px solid var(--rule);border-radius:4px;display:flex;gap:10px;align-items:flex-start}
+.qex .qcz{font-size:.88rem;color:var(--mute);margin-top:4px}
 .qex b{font-weight:600;border-bottom:1px solid var(--accent)}
 .tip{color:var(--mute);font-size:.8rem;margin-top:14px;text-align:center}
 .opts{display:grid;gap:9px;margin-top:22px}
