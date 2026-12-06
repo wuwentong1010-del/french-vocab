@@ -1,0 +1,417 @@
+"""Build app data from the 4 word-book CSVs.
+Usage: python3 -I build_data.py <zh.csv> <ex.csv> <rel.csv> <en.csv> <outdir>
+"""
+import csv, json, re, sys, os, random, logging
+logging.disable(50)
+
+zh_p, ex_p, rel_p, en_p, out = sys.argv[1:6]
+os.makedirs(out, exist_ok=True)
+
+def load(p):
+    return {int(r[0]): r for r in list(csv.reader(open(p, encoding='utf-8-sig')))[1:]}
+ZH, EX, REL, EN = load(zh_p), load(ex_p), load(rel_p), load(en_p)
+
+CJK = r'一-鿿㐀-䶿'
+NOISE = [
+    r'w\s*w\s*w\s*\.[\s\S]{0,40}?版\s*权\s*所\s*有',
+    r'法\s*语\s*助\s*手(\s*版\s*权\s*所\s*有)?',
+    r'版\s*权\s*所\s*有',
+    r'动词变位提示：\S+可能是动词\S+的变位形式',
+    r'声明：以上例句[\s\S]*$',
+    r'&nbsp;?',
+]
+def clean(s):
+    for n in NOISE:
+        s = re.sub(n, ' ', s)
+    s = s.replace('　', ' ')
+    return re.sub(r'\s+', ' ', s).strip()
+
+def cjk_tight(s):
+    # remove spaces between CJK chars / CJK punctuation ("通 风" -> "通风")
+    s = re.sub(r'(?<=[%s，。；：、！？）》」』])\s+(?=[%s（《「『])' % (CJK, CJK), '', s)
+    s = re.sub(r'(?<=[%s])\s+(?=[，。；：、！？）])' % CJK, '', s)
+    s = re.sub(r'(?<=[，。；：、（])\s+', '', s)
+    return s.strip()
+
+# ---------- POS parsing ----------
+POS_RE = re.compile(
+    r'(?:(?<=\s)|^|(?<=—))'
+    r'((?:se |s\'|s’)[a-zàâçéèêëîïôûùüÿœ]+\s)?'
+    r'(v\.\s?t\.\s?indir\.?|v\.\s?pr\.\s?impers\.?|v\.\s?t\.?|v\.\s?i\.?|v\.\s?pr\.?|v\.\s?impers\.?|v\.'
+    r'|n\.\s?m\.?\s?,\s?n\.\s?f\.?|n\.\s?m\.?\s?pl\.?|n\.\s?f\.?\s?pl\.?|n\.\s?m\.?\s?inv\.?|n\.\s?f\.?\s?inv\.?|n\.\s?m\.?|n\.\s?f\.?|n\.'
+    r'|a\.\s?inv\.?|adj\.\s?inv\.?|a\.|adj\.|adv\.|prép\.|conj\.|interj\.|pron\.|num\.|art\.)'
+    r'(?=\s*(?:\d|[%s（(\[〈【]|$))' % CJK)
+
+def norm_pos(p):
+    p = re.sub(r'\s', '', p)
+    if not p.endswith('.'):
+        p += '.'
+    p = p.replace('adj.', 'a.') if p.startswith('adj.') else p
+    if re.match(r'n\.m\.?,n\.f\.?', p):
+        p = 'n.m., n.f.'
+    return p
+
+POS_LABEL = {
+    'v.t.': '及物动词', 'v.i.': '不及物动词', 'v.pr.': '代词式动词', 'v.t.indir.': '间接及物动词',
+    'v.impers.': '无人称动词', 'v.': '动词', 'n.m.': '阳性名词', 'n.f.': '阴性名词', 'n.': '名词',
+    'n.m.pl.': '阳性复数名词', 'n.f.pl.': '阴性复数名词', 'n.m.inv.': '阳性名词（不变）', 'n.f.inv.': '阴性名词（不变）',
+    'n.m., n.f.': '阳性 / 阴性名词', 'a.': '形容词', 'a.inv.': '不变形容词', 'adv.': '副词', 'prép.': '介词',
+    'conj.': '连词', 'interj.': '感叹词', 'pron.': '代词', 'num.': '数词', 'art.': '冠词', 'v.pr.impers.': '代词式无人称动词',
+}
+
+LAT = r"A-Za-zÀ-ÖØ-öø-ÿœŒæÆ"
+def split_pairs(text):
+    """Split 'fr zh fr zh' text into (fr, zh) pairs."""
+    pairs = []
+    # tokens: french run starts with latin letter; chinese run starts with CJK or bracketed tag
+    pat = re.compile(r"([%s][%s0-9'’\-,;:.!?«»\"()/~…\s]*?)\s*((?:[\[〈【（(][^\]〉】）)]{0,12}[\]〉】）)]\s*)*[%s][^%s]*)" % (LAT, LAT, CJK, LAT))
+    for m in pat.finditer(text):
+        fr = m.group(1).strip(' ,;:')
+        zh = m.group(2).strip()
+        zh = re.split(r'\s\d{1,2}\.\s', ' ' + zh)[0].strip() if re.search(r'\s\d{1,2}\.\s', zh) else zh
+        if len(fr) >= 2 and '~' not in fr:
+            pairs.append((fr, cjk_tight(zh).rstrip('：: ')))
+    return pairs
+
+def parse_senses(body):
+    """body after POS marker -> list of senses {zh, ex:[(fr,zh)]}"""
+    body = body.strip()
+    # sequential numbering 1. 2. ...
+    parts, n, pos = [], 1, 0
+    idxs = []
+    while True:
+        m = re.compile(r'(?:^|(?<=\s)|(?<=[%s。；;]))%d(?:\.|、|\s)(?=\s*[^\d])' % (CJK, n)).search(body, pos)
+        if not m:
+            break
+        idxs.append(m)
+        pos = m.end(); n += 1
+    if not idxs:
+        chunks = [body]
+    else:
+        chunks = []
+        if idxs[0].start() > 0 and body[:idxs[0].start()].strip():
+            pre = body[:idxs[0].start()].strip()
+            chunks.append(pre)
+        for i, m in enumerate(idxs):
+            end = idxs[i + 1].start() if i + 1 < len(idxs) else len(body)
+            chunks.append(body[m.end():end].strip())
+    senses = []
+    for c in chunks:
+        if not c:
+            continue
+        # meaning: up to '：' / ':' after CJK, else up to first latin word outside brackets
+        mm = re.match(r'^(.*?[%s）\]】〉][^：:]*?)[：:]\s*(.*)$' % CJK, c)
+        if mm and re.search('[%s]' % CJK, mm.group(1)) and len(mm.group(1)) < 80:
+            mean, rest = mm.group(1), mm.group(2)
+        else:
+            m2 = re.search(r"(?<![\[〈【（(])\s(?=[%s]{1,}[%s'’ ]*[%s ]*)" % (LAT, LAT, LAT), c)
+            # first latin token not inside leading brackets
+            k = None
+            depth = 0
+            for i, ch in enumerate(c):
+                if ch in '[〈【（(':
+                    depth += 1
+                elif ch in ']〉】）)':
+                    depth = max(0, depth - 1)
+                elif depth == 0 and re.match('[%s]' % LAT, ch) and i > 0 and re.search('[%s]' % CJK, c[:i]):
+                    k = i; break
+            if k is None:
+                mean, rest = c, ''
+            else:
+                mean, rest = c[:k], c[k:]
+        mean = re.sub(r'^\d+\s*', '', cjk_tight(mean.strip(' ;；,，')))
+        if not re.search('[%s]' % CJK, mean):
+            # sense starting with a french phrase, e.g. "se prendre à (+inf.) 开始..."
+            pr = split_pairs(c)
+            if pr:
+                fr, z = pr[0]
+                senses.append({'zh': z.split('：')[0].strip(), 'lead': fr, 'ex': [p for p in pr[1:]]})
+            continue
+        senses.append({'zh': mean, 'ex': split_pairs(rest) if rest else []})
+    return senses
+
+def parse_zh(raw, word):
+    s = clean(raw)
+    usage = []
+    if '常见用法' in s:
+        s, u = s.split('常见用法', 1)
+        usage = split_pairs(u)
+    forms = ''
+    blocks = []
+    ms = list(POS_RE.finditer(s))
+    # keep only markers that are followed by CJK/number quickly (already in lookahead)
+    if not ms:
+        return {'forms': '', 'blocks': [{'pos': '', 'label': '', 'senses': parse_senses(s)}], 'usage': usage}
+    head = s[:ms[0].start()].strip()
+    if head and len(head) < 60 and not re.search('[%s]' % CJK, head):
+        forms = head.strip(' ,;')
+    for i, m in enumerate(ms):
+        end = ms[i + 1].start() if i + 1 < len(ms) else len(s)
+        pos = norm_pos(m.group(2))
+        lead = (m.group(1) or '').strip()
+        body = s[m.end():end]
+        senses = parse_senses(body)
+        if not senses:
+            continue
+        b = {'pos': pos, 'label': POS_LABEL.get(pos, ''), 'senses': senses}
+        if lead and lead != word and (lead.startswith('se ') or lead.startswith("s'")):
+            b['lead'] = lead
+        # merge consecutive identical pos
+        blocks.append(b)
+    return {'forms': forms, 'blocks': blocks, 'usage': usage}
+
+# ---------- examples (_1924) ----------
+def parse_ex(raw):
+    s = clean(raw)
+    out = []
+    for item in re.split(r'(?:^|\s)-\s', s):
+        item = item.strip()
+        if not item:
+            continue
+        m = re.match(r'^(.*?[.!?…»"]|[^%s]*?)\s*([〈（(\[]?[%s].*)$' % (CJK, CJK), item)
+        if not m:
+            continue
+        fr, z = m.group(1).strip(), cjk_tight(m.group(2))
+        if re.search('[%s]' % CJK, fr) or len(fr) < 4:
+            continue
+        out.append((fr, z))
+    return out
+
+# ---------- related (_1925) ----------
+LABELS = ['助记', '词根', '词源', '派生', '联想词', '联想', '用法', '名词变化', '形容词变化', '动词变化', '副词变化', '近义词', '反义词', '记忆', '其他']
+def parse_rel(raw):
+    s = clean(raw)
+    pat = re.compile('(%s)' % '|'.join(sorted(LABELS, key=len, reverse=True)))
+    parts = pat.split(s)
+    d = {}
+    for i in range(1, len(parts), 2):
+        k, v = parts[i], parts[i + 1].strip()
+        d.setdefault(k, '')
+        d[k] = (d[k] + ' ' + v).strip()
+    r = {}
+    if d.get('助记') or d.get('记忆'):
+        r['mn'] = cjk_tight((d.get('助记') or d.get('记忆')).strip())
+    if d.get('词根'):
+        r['root'] = cjk_tight(d['词根'])
+    if d.get('词源'):
+        r['ety'] = cjk_tight(d['词源'])
+    fam = []
+    if d.get('派生'):
+        for it in re.split(r'\s-\s|^-\s', ' ' + d['派生']):
+            it = it.strip()
+            m = re.match(r"^([%s'’\- ,]+?)\s+([a-z]+\.[\s\S]*)$" % LAT, it)
+            if m:
+                fam.append([m.group(1).strip(' ,'), cjk_tight(m.group(2))[:40]])
+    for k in ['名词变化', '形容词变化', '动词变化', '副词变化']:
+        if d.get(k):
+            for w in re.split(r'[,，;；]\s*', d[k]):
+                w = w.strip()
+                if w and not any(w == f[0] for f in fam) and len(w) < 30:
+                    fam.append([w, {'名词变化': 'n.', '形容词变化': 'a.', '动词变化': 'v.', '副词变化': 'adv.'}[k]])
+    if fam:
+        r['fam'] = fam[:8]
+    def wl(t, n=8):
+        t = re.sub(r"\b(se|s')\s*\w+\s*:", ',', t)  # drop "se prendre:" sub labels
+        ws = [w.strip(' .:') for w in re.split(r'[,，;；]', t)]
+        return [w for w in ws if w and len(w) < 30 and not re.search('[%s]' % CJK, w)][:n]
+    if d.get('近义词'):
+        r['syn'] = wl(d['近义词'])
+    if d.get('反义词'):
+        r['ant'] = wl(d['反义词'])
+    if d.get('联想词'):
+        assoc = []
+        for it in d['联想词'].split(';'):
+            it = it.strip()
+            m = re.match(r"^([%s'’\- ]+?)\s+(.+)$" % LAT, it)
+            if m:
+                assoc.append([m.group(1).strip(), cjk_tight(m.group(2))[:20]])
+        if assoc:
+            r['assoc'] = assoc[:6]
+    return r
+
+# ---------- english (_1926) ----------
+def parse_en(raw):
+    s = clean(raw)
+    s = re.sub(r'\b(masculine|feminine|nautical term|figuratively|familiar|Americanism)\b', ' ', s)
+    s = re.split(r'\s(?:1\.?\s|1 |transitive|intransitive|masculine|feminine|adjective|noun|adverb|verb|plural)', s)[0]
+    items = []
+    for w in s.split(','):
+        w = w.strip(' .;')
+        if re.search(r'[A-Za-z]{2,}', w) and w.lower() not in [i.lower() for i in items] and len(w) < 40:
+            items.append(w)
+    return ', '.join(items[:6])
+
+# ---------- conjugation ----------
+from verbecc import CompleteConjugator
+CONJ = CompleteConjugator('fr')
+ENDINGS = {
+    'er': ['e', 'es', 'e', 'ons', 'ez', 'ent'],
+    'ir2': ['is', 'is', 'it', 'issons', 'issez', 'issent'],
+    're': ['s', 's', '', 'ons', 'ez', 'ent'],
+}
+PRON = ['je', 'tu', 'il / elle', 'nous', 'vous', 'ils / elles']
+def conjugate(word, is_pr_only=False):
+    inf = word
+    try:
+        j = json.loads(CONJ.conjugate(inf).to_json())
+    except Exception:
+        return None
+    tmpl = j['verb'].get('template', '')
+    pres = j['moods']['indicatif']['présent']
+    want = [('1', 's'), ('2', 's'), ('3', 's'), ('1', 'p'), ('2', 'p'), ('3', 'p')]
+    forms = []
+    for p, n in want:
+        f = next((x['c'][0] for x in pres if x.get('p') == p and x.get('n') == n), None)
+        if not f:
+            return None
+        # strip pronoun
+        f = re.sub(r"^(je |j'|tu |il |nous |vous |ils )", '', f)
+        forms.append(f)
+    group = 3
+    if inf.endswith('er') and inf != 'aller':
+        group = 1
+    elif tmpl == 'fin:ir':
+        group = 2
+    if inf.endswith('er'):
+        base, ends = inf[:-2], ENDINGS['er']
+    elif group == 2:
+        base, ends = inf[:-2], ENDINGS['ir2']
+    elif inf.endswith('re'):
+        base, ends = inf[:-2], ENDINGS['re']
+    else:
+        base, ends = inf[:-2], ENDINGS['re']
+    rows, changed = [], False
+    for i, f in enumerate(forms):
+        e = ends[i]
+        if e and f.endswith(e):
+            stem, end = f[:-len(e)], e
+        else:
+            # irregular ending: split at common prefix with base
+            k = 0
+            while k < min(len(f), len(base)) and f[k] == base[k]:
+                k += 1
+            stem, end = f[:k] if k else '', f[k:]
+            if not stem:
+                stem, end = f, ''
+            if end:
+                changed = True
+                rows.append([PRON[i], stem, end, 1]); continue
+        hl = 1 if stem != base else 0
+        changed = changed or bool(hl)
+        rows.append([PRON[i], stem, end, hl])
+    return {'g': group, 'irr': group == 3 or changed, 'rows': rows, 'note': stem_note(base, rows)}
+
+def stem_note(base, rows):
+    stems = []
+    for r in rows:
+        if r[1] not in stems:
+            stems.append(r[1])
+    if len(stems) <= 1:
+        return ''
+    return ' → '.join(s + '-' for s in stems)
+
+# ---------- assemble ----------
+ids = sorted(ZH)
+words = []
+for i in ids:
+    r = ZH[i]
+    w, ipa = r[1].strip(), r[2].strip()
+    z = parse_zh(r[3], w)
+    words.append({'id': i, 'w': w, 'ipa': ipa, **z,
+                  'exs': parse_ex(EX[i][3]) if i in EX else [],
+                  'rel': parse_rel(REL[i][3]) if i in REL else {},
+                  'en': parse_en(EN[i][3]) if i in EN else ''})
+
+# example per sense: inline (shortest <= 70 chars) else best _1924 match by CJK overlap
+def terms(zh):
+    t = re.sub(r'[\[〈【（(][^\]〉】）)]*[\]〉】）)]', '', zh)
+    return [x for x in re.split(r'[，,；;、。\s的]', t) if x]
+used_total = 0
+for W in words:
+    pool = [e for e in W['exs'] if len(e[0]) <= 90]
+    pool.sort(key=lambda e: len(e[0]))
+    used = set()
+    for b in W['blocks']:
+        for s in b['senses']:
+            stem = W['w'][:max(3, len(W['w']) - 3)].lower()
+            def score(e):
+                fr = e[0]
+                return (0 if stem in fr.lower() else 1, 0 if '[' not in e[1] else 1, 0 if len(fr.split()) >= 3 else 1, abs(len(fr) - 35))
+            cands = [e for e in s['ex'] if len(e[0]) <= 80]
+            best = min(cands, key=score) if cands else None
+            if not best:
+                ts = terms(s['zh'])
+                scored = []
+                for k, e in enumerate(pool):
+                    if k in used:
+                        continue
+                    sc = sum(1 for t in ts if t and t in e[1])
+                    if sc:
+                        scored.append((-sc, len(e[0]), k))
+                if scored:
+                    scored.sort(); k = scored[0][2]; used.add(k); best = pool[k]; s['src'] = 'ex'
+            s['x'] = list(best) if best else None
+            del s['ex']
+    W['exs'] = [list(e) for e in pool[:3]]
+
+# near-form words (Levenshtein <= 2, length diff <= 2)
+def lev(a, b, mx=2):
+    if abs(len(a) - len(b)) > mx:
+        return mx + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i] + [0] * len(b)
+        lo = cur[0]
+        for j, cb in enumerate(b, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            lo = min(lo, cur[j])
+        if lo > mx:
+            return mx + 1
+        prev = cur
+    return prev[-1]
+by_len = {}
+for W in words:
+    by_len.setdefault(len(W['w']), []).append(W)
+def first_zh(W):
+    for b in W['blocks']:
+        for s in b['senses']:
+            return s['zh']
+    return ''
+for W in words:
+    near = []
+    L = len(W['w'])
+    for l in range(L - 1, L + 2):
+        for V in by_len.get(l, []):
+            if V is W or V['w'].lower() == W['w'].lower():
+                continue
+            if lev(W['w'].lower(), V['w'].lower(), 2) <= (1 if L <= 5 else 2):
+                near.append([V['w'], first_zh(V)[:12], V['id']])
+    W['near'] = near[:5]
+
+# conjugation for verbs
+nverb = 0
+for W in words:
+    poss = [b['pos'] for b in W['blocks']]
+    if any(p.startswith('v.') for p in poss) and re.search(r'(er|ir|re|oir)$', W['w']) and ' ' not in W['w']:
+        c = conjugate(W['w'])
+        if c:
+            W['conj'] = c; nverb += 1
+
+# ---------- output ----------
+CH = 500
+index = []
+for W in words:
+    poss = []
+    for b in W['blocks']:
+        if b['pos'] and b['pos'] not in poss:
+            poss.append(b['pos'])
+    index.append([W['id'], W['w'], poss[0] if poss else '', first_zh(W)[:24]])
+json.dump(index, open(os.path.join(out, 'index.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
+for k in range(0, len(words), CH):
+    chunk = {W['id']: W for W in words[k:k + CH]}
+    json.dump(chunk, open(os.path.join(out, 'w%02d.json' % (k // CH)), 'w'), ensure_ascii=False, separators=(',', ':'))
+json.dump({'n': len(words), 'chunk': CH, 'ids': [W['id'] for W in words]}, open(os.path.join(out, 'meta.json'), 'w'))
+noblk = sum(1 for W in words if not W['blocks'] or not any(b['senses'] for b in W['blocks']))
+nox = sum(1 for W in words for b in W['blocks'] for s in b['senses'] if not s.get('x'))
+tot = sum(1 for W in words for b in W['blocks'] for s in b['senses'])
+print('words', len(words), 'verbs w/ conj', nverb, 'no senses', noblk, 'senses', tot, 'without example', nox)
