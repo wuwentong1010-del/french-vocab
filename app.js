@@ -447,7 +447,7 @@ ${id && S.phase === 'cards' ? `<button class="ic${r.fav ? ' on' : ''}" id="sf" a
     if (st === 1 || st === 2) {
       const sent = st === 1 ? sentenceFor(W) : null;
       body = `${tag}<div class="qword">${esc(W.w)}</div><div class="wline"><span class="ipa">${esc(W.ipa)}</span>${spkBtn(W.w)}</div>
-${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${sent[1] ? `<div class="qcz">${esc(sent[1])}</div>` : ''}</div></div>` : ''}<div class="sp"></div><div class="tip">瞬间想起词义选「认识」，想了一会儿才想起选「模糊」</div>`;
+${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${sent[1] ? `<button class="qcz hid" onclick="this.classList.remove('hid')"><span>点击显示翻译</span><i>${esc(sent[1])}</i></button>` : ''}</div></div>` : ''}<div class="sp"></div><div class="tip">瞬间想起词义选「认识」，想了一会儿才想起选「模糊」</div>`;
       dock = `<button class="step" data-a="yes"><kbd>1</kbd>认识</button><button class="step" data-a="mz"><kbd>2</kbd>模糊</button><button class="step" data-a="no"><kbd>3</kbd>不认识</button>`;
     } else {
       if (!S.opts || S.opts.id !== id) S.opts = { id, list: this.options(W) };
