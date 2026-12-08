@@ -79,6 +79,8 @@ const TTS = {
     try {
       speechSynthesis.cancel();
       if (!this.voice) this.pick();
+      // read dictionary abbreviations in full (display text is unchanged)
+      text = text.replace(/\b(qqn|qn)\b\.?/g, "quelqu'un").replace(/\b(qqch|qch|qc)\b\.?/g, 'quelque chose').replace(/\bsb\b\.?/g, "quelqu'un").replace(/\bsth\b\.?/g, 'quelque chose');
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'fr-FR'; u.rate = 0.92; if (this.voice) u.voice = this.voice;
       speechSynthesis.speak(u);
@@ -239,6 +241,8 @@ function cardHTML(W, opts = {}) {
     R.push(`<h3>直陈式现在时 <span class="badge"${c.irr ? '' : ' style="color:var(--mute);border-color:var(--rule)"'}>${badge}</span></h3>`);
     R.push('<table class="conj">' + c.rows.map(r => `<tr><td class="p">${esc(r[0])}</td><td>${r[3] ? `<span class="hl">${esc(r[1])}</span>` : esc(r[1])}<span class="end">${esc(r[2])}</span></td></tr>`).join('') + '</table>');
     if (c.note) R.push(`<div class="note">词干变化：${c.note.split(' → ').map((s, i) => i ? `<span class="hl">${esc(s)}</span>` : esc(s)).join(' → ')}</div>`);
+    const pt = (lab, v) => v ? `<div class="pt"><span class="k">${lab}</span>${v[1] ? `<span class="hl">${esc(v[0])}</span>` : esc(v[0])}${spkBtn(v[0])}</div>` : '';
+    if (c.pp || c.ppr) R.push(`<div class="parts">${pt('过去分词', c.pp)}${pt('现在分词', c.ppr)}</div>`);
   }
   const rel = W.rel || {};
   const rows = [];
@@ -519,12 +523,11 @@ ${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${
     const btns = $app.querySelectorAll('[data-o]');
     btns.forEach((b, k) => { if (S.opts.list[k].ok) b.classList.add('ok'); });
     KEYS = null;
-    if (o.ok) { setTimeout(() => this.answer('yes'), 350); return; }
-    // wrong pick: reveal which French word each meaning belongs to, then tap to see the correct card
-    const go = () => { KEYS = null; this.answer('no'); };
-    btns[i].classList.add('bad');
+    // right or wrong: reveal which French word each meaning belongs to, then tap to see the card
+    const go = () => { KEYS = null; this.answer(o.ok ? 'yes' : 'no'); };
+    if (!o.ok) btns[i].classList.add('bad');
     btns.forEach((b, k) => { const w = S.opts.list[k].w; if (w) b.insertAdjacentHTML('beforeend', `<span class="ow">${esc(w)}</span>`); b.onclick = go; b.classList.add('rev'); });
-    const tip = $app.querySelector('.tip'); if (tip) tip.textContent = '点击任意选项或按空格，查看正确单词卡片';
+    const tip = $app.querySelector('.tip'); if (tip) tip.textContent = o.ok ? '答对了！点击任意选项或按空格，查看单词卡片' : '点击任意选项或按空格，查看正确单词卡片';
     const d = $app.querySelector('.dock .in'); if (d) d.innerHTML = '<button class="step pri" id="gocard"><kbd>␣</kbd>查看单词</button>';
     const g = document.getElementById('gocard'); if (g) g.onclick = go;
     KEYS = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } };

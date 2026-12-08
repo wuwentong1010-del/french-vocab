@@ -42,6 +42,8 @@ POS_RE = re.compile(
     r'|a\.\s?inv\.?|adj\.\s?inv\.?|a\.|adj\.|adv\.|prép\.|conj\.|interj\.|pron\.|num\.|art\.)'
     r'(?=\s*(?:\d|[%s（(\[〈【]|$))' % CJK)
 
+POS2 = re.compile(r"(?<=\s)()(n\.\s?[mf]\.|v\.\s?pr\.|v\.\s?i\.|v\.\s?t\.)(?=\s+[a-zà-ÿœ'])")
+
 def norm_pos(p):
     p = re.sub(r'\s', '', p)
     if not p.endswith('.'):
@@ -73,6 +75,41 @@ def split_pairs(text):
             pairs.append((fr, cjk_tight(zh).rstrip('：: ')))
     return pairs
 
+GAP = re.compile(r'(?<=[%s）\]】〉]) +(?=[%s\[〈【（(])' % (CJK, CJK))
+DOMAIN = '地质|建|建筑|乐|音|医|医学|化|化学|数|数学|宗|军|军事|物|物理|法|法律|商|机|机械|电|农|植|植物|动|动物|史|哲|语|语言|海|航海|航空|纺|纺织|印|印刷|体|经|经济|天|天文|计|铁路|冶|矿|建|艺|戏|剧|生|生物|解|动物学|植物学'
+def split_glued(c):
+    """A sense with no number can follow an example's translation after a bare space
+    ("prendre une ruelle … 穿小巷…弯路 床壁或两张床之间的空隙"). Split there, so it becomes
+    its own sense, when an example came before and the new part reads like a meaning."""
+    out, start = [], 0
+    for m in GAP.finditer(c):
+        before = c[start:m.start()]
+        if not re.search('[%s]{2}' % LAT, before):
+            continue
+        depth = sum(before.count(o) for o in '[〈【（(') - sum(before.count(o) for o in ']〉】）)')
+        tail = re.split('[%s]' % LAT, before)[-1]
+        tail = re.sub(r'[\[〈【（(][^\]〉】）)]*[\]〉】）)]', '', tail)   # "[推定] 继承人": the bracket is part of this translation
+        if len(re.findall('[%s]' % CJK, tail)) < 2:   # the translation before the gap is too short to be one
+            continue
+        if depth > 0:
+            continue
+        nxt = re.split('[%s~]' % LAT, c[m.end():], maxsplit=1)[0].strip()
+        if re.fullmatch(r'[\[〈【（(][^\]〉】）)]*[\]〉】）)]', nxt):   # just a note on the translation: "联盟节 [1790年…]"
+            continue
+        b0 = re.match(r'^[\[〈【（(]([^\]〉】）)]*)[\]〉】）)]', nxt)
+        if b0 and not re.fullmatch(DOMAIN, b0.group(1)):   # "[人名]…", "[缩写为…]", "[某事]…": a note, not a new meaning
+            continue
+        if re.search(r'[（(][^）)]*[）)]$', nxt) and re.search(r'[。.]', nxt) or nxt.startswith(('的', '式', '用法')):
+            continue
+        # a meaning reads like a list ("非宗教的, 世俗的") or is long; a short phrase is more likely the rest of the translation ("[寒冷] 引起的颤抖")
+        if not re.search(r'[，,；;]', nxt) and len(re.findall('[%s]' % CJK, nxt)) < 8:
+            continue
+        if len(re.findall('[%s]' % CJK, nxt)) < 3 or re.search(r'[。！？!?]$', nxt) or nxt.startswith('常见用法'):
+            continue
+        out.append(c[start:m.start()].strip()); start = m.end()
+    out.append(c[start:].strip())
+    return [o for o in out if o]
+
 def parse_senses(body):
     """body after POS marker -> list of senses {zh, ex:[(fr,zh)]}"""
     body = body.strip()
@@ -95,6 +132,7 @@ def parse_senses(body):
         for i, m in enumerate(idxs):
             end = idxs[i + 1].start() if i + 1 < len(idxs) else len(body)
             chunks.append(body[m.end():end].strip())
+    chunks = [p for c in chunks for p in split_glued(c)]
     senses = []
     for c in chunks:
         if not c:
@@ -119,16 +157,26 @@ def parse_senses(body):
                 mean, rest = c, ''
             else:
                 mean, rest = c[:k], c[k:]
-        mean = re.sub(r'^\d+\s*', '', cjk_tight(mean.strip(' ;；,，')))
-        if not re.search('[%s]' % CJK, mean):
+        mean = re.sub(r'^\d+\s*', '', cjk_tight(mean.strip(' ;；,，—')).rstrip(' —'))
+        if not re.search('[%s]' % CJK, mean) or re.match(r"[%s]" % LAT, c):
             # sense starting with a french phrase, e.g. "se prendre à (+inf.) 开始..."
             pr = split_pairs(c)
             if pr:
                 fr, z = pr[0]
                 senses.append({'zh': z.split('：')[0].strip(), 'lead': fr, 'ex': [p for p in pr[1:]]})
-            continue
+                continue
+            if not re.search('[%s]' % CJK, mean):
+                continue
         senses.append({'zh': mean, 'ex': split_pairs(rest) if rest else []})
-    return senses
+    # drop fragments that are notes, not meanings: "[缩写为OVNI]", "的特殊利益", "类似的有", "性数不变"
+    def junk(z):
+        core = re.sub(r'[\[〈【（(][^\]〉】）)]*[\]〉】）)]', '', z).strip(' ;；,，。—')
+        return (not re.search('[%s]' % CJK, core) or core.startswith('的')
+                or re.search(r'类似的有|类似单词|^感叹词$|^\[人名\]', z))
+    for x in senses:
+        x['zh'] = re.sub(r'^性数不变\s*', '', x['zh'])
+    kept = [x for x in senses if x.get('lead') or not junk(x['zh'])]
+    return kept or senses
 
 def parse_zh(raw, word):
     s = clean(raw)
@@ -138,7 +186,14 @@ def parse_zh(raw, word):
         usage = split_pairs(u)
     forms = ''
     blocks = []
+    s = re.sub(r'^((?:pl\.\s?~?\w*\s+)?)([mf])\.(?:sing\.)?(?=\s)', r'\1n.\2.', s)
+    s = re.sub(r'(?:(?<=\s)|^)v([ti])\.(?=\s)', r'v.\1.', s)
     ms = list(POS_RE.finditer(s))
+    # a gender / verb-type switch followed straight by a French phrase: "n. f. grosse légume 大人物"
+    for m2 in POS2.finditer(s):
+        if all(m2.start() >= m.end() or m2.end() <= m.start() for m in ms):
+            ms.append(m2)
+    ms.sort(key=lambda m: m.start())
     # keep only markers that are followed by CJK/number quickly (already in lookahead)
     if not ms:
         return {'forms': '', 'blocks': [{'pos': '', 'label': '', 'senses': parse_senses(s)}], 'usage': usage}
@@ -302,7 +357,20 @@ def conjugate(word, is_pr_only=False):
         hl = 1 if stem != base else 0
         changed = changed or bool(hl)
         rows.append([PRON[i], stem, end, hl])
-    return {'g': group, 'irr': group == 3 or changed, 'rows': rows, 'note': stem_note(base, rows)}
+    part = j['moods'].get('participe', {})
+    pp = next((x['c'][0] for x in part.get('participe-passé', []) if x.get('g') == 'm' and x.get('n') == 's'), None)
+    ppr = next((x['c'][0] for x in part.get('participe-présent', [])), None)
+    out = {'g': group, 'irr': group == 3 or changed, 'rows': rows, 'note': stem_note(base, rows)}
+    if pp and pp == forms[2]:   # gésir: no real past participle
+        pp = None
+    if pp:
+        reg = base + {1: 'é', 2: 'i'}.get(group, 'u')
+        out['pp'] = [pp, 0 if pp == reg else 1]
+    if ppr:
+        nous = forms[3]
+        reg = (nous[:-3] if nous.endswith('ons') else base) + 'ant'
+        out['ppr'] = [ppr, 0 if ppr == reg else 1]
+    return out
 
 def stem_note(base, rows):
     stems = []
@@ -331,7 +399,10 @@ def terms(zh):
     return [x for x in re.split(r'[，,；;、。\s的]', t) if x]
 used_total = 0
 for W in words:
-    pool = [e for e in W['exs'] if len(e[0]) <= 90]
+    stem0 = W['w'][:max(3, len(W['w']) - 3)].lower()
+    # a real sentence: 2+ words, not a part-of-speech label, and it uses the word
+    pool = [e for e in W['exs'] if len(e[0]) <= 90 and len(e[0].split()) >= 2
+            and not re.match(r'^(v|n|a|adj|adv|prép|conj|interj|pron)\.', e[0]) and stem0 in e[0].lower()]
     pool.sort(key=lambda e: len(e[0]))
     used = set()
     for b in W['blocks']:
@@ -353,6 +424,12 @@ for W in words:
                         scored.append((-sc, len(e[0]), k))
                 if scored:
                     scored.sort(); k = scored[0][2]; used.add(k); best = pool[k]; s['src'] = 'ex'
+            if best:
+                # an example that starts with a part-of-speech label ("n.m. orge mondé") is a parse slip
+                fr0 = re.sub(r'^(?:(?:v|n|a|adj|adv|t|i|pr|m|f|dir|ind|indir)\.\s?)+\)?\s*', '', best[0]).strip()
+                best = (fr0, best[1]) if len(fr0.split()) >= 1 and len(fr0) >= 3 and fr0 != best[0] or fr0 == best[0] else None
+                if best and len(best[0]) < 3:
+                    best = None
             s['x'] = list(best) if best else None
             del s['ex']
     W['exs'] = [list(e) for e in pool[:3]]
