@@ -175,10 +175,11 @@ function shortMeaning(W, n = 2) {
 }
 function sentenceFor(W) {
   const c = [];
-  W.blocks.forEach(b => b.senses.forEach(s => { if (s.x) c.push(s.x); }));
+  W.blocks.forEach(b => b.senses.forEach(s => { if (s.x) c.push(s.ai ? [s.x[0], s.x[1], 1] : s.x); }));
   (W.exs || []).forEach(e => c.push(e));
   const good = c.filter(e => e[0].split(' ').length >= 4 && e[0].length <= 110);
-  const pick = (good.length ? good : c).sort((a, b) => Math.abs(a[0].length - 50) - Math.abs(b[0].length - 50))[0];
+  // CSV sentences first; AI-written ones only when the book has none that fits
+  const pick = (good.length ? good : c).sort((a, b) => ((a[2] ? 1 : 0) - (b[2] ? 1 : 0)) || (Math.abs(a[0].length - 50) - Math.abs(b[0].length - 50)))[0];
   return pick || null;
 }
 function boldWord(sentence, w) {
@@ -212,7 +213,7 @@ function cardHTML(W, opts = {}) {
   if (W.cx && W.cx.length) L.push(`<div class="cx"><div class="cxh">固定搭配</div>${W.cx.map(c => `<div class="c"><b>${esc(c[0])}</b>${c[2] ? '<sup class="star">*</sup>' : ''}<span>${esc(c[1])}</span></div>`).join('')}</div>`);
   W.blocks.forEach((b, bi) => {
     const lim = opts.all ? 999 : 5;
-    const items = b.senses.filter(s => !/^[(（]\d[)）]/.test(s.zh)).slice(0, lim).map(s => `<li><div class="zh">${s.lead ? `<span class="lead">${esc(s.lead)}</span>` : ''}${esc(s.zh)}</div>${s.x ? `<div class="ex">${spkBtn(s.x[0], 1)}<div class="t"><span class="fr">${esc(s.x[0])}</span><span class="cz">${esc(s.x[1])}</span></div></div>` : ''}</li>`).join('');
+    const items = b.senses.filter(s => !/^[(（]\d[)）]/.test(s.zh)).slice(0, lim).map(s => `<li><div class="zh">${s.lead ? `<span class="lead">${esc(s.lead)}</span>` : ''}${esc(s.zh)}</div>${s.x ? `<div class="ex">${spkBtn(s.x[0], 1)}<div class="t"><span class="fr">${esc(s.x[0])}${s.ai ? '<span class="aitag">AI生成</span>' : ''}</span><span class="cz">${esc(s.x[1])}</span></div></div>` : ''}</li>`).join('');
     L.push(`<div class="posblk"><div class="poshd">${esc(b.lead ? b.lead + ' ' : '')}${esc(b.pos)}<small>${esc(b.label || '')}</small></div><ol class="mean">${items}</ol>${b.senses.length > lim ? `<button class="more" data-all="1">展开全部 ${b.senses.length} 条 ${esc(b.pos)} 释义</button>` : ''}</div>`);
   });
   if (W.usage && W.usage.length) {
@@ -466,7 +467,7 @@ ${id && S.phase === 'cards' ? `<button class="ic${r.fav ? ' on' : ''}" id="sf" a
     if (st === 1 || st === 2) {
       const sent = st === 1 ? sentenceFor(W) : null;
       body = `${tag}<div class="qword">${esc(W.w)}</div><div class="wline"><span class="ipa">${esc(W.ipa)}</span>${spkBtn(W.w)}</div>
-${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${sent[1] ? `<button class="qcz hid" onclick="this.classList.remove('hid')"><span>点击显示翻译</span><i>${esc(sent[1])}</i></button>` : ''}</div></div>` : ''}<div class="sp"></div><div class="tip">瞬间想起词义选「认识」，想了一会儿才想起选「模糊」</div>`;
+${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${sent[2] ? '<span class="aitag">AI生成</span>' : ''}${sent[1] ? `<button class="qcz hid" onclick="this.classList.remove('hid')"><span>点击显示翻译</span><i>${esc(sent[1])}</i></button>` : ''}</div></div>` : ''}<div class="sp"></div><div class="tip">瞬间想起词义选「认识」，想了一会儿才想起选「模糊」</div>`;
       dock = `<button class="step" data-a="yes"><kbd>1</kbd>认识</button><button class="step" data-a="mz"><kbd>2</kbd>模糊</button><button class="step" data-a="no"><kbd>3</kbd>不认识</button>`;
     } else {
       if (!S.opts || S.opts.id !== id) S.opts = { id, list: this.options(W) };

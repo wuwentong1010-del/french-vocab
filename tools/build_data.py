@@ -529,3 +529,6 @@ for k in range(0, len(words), CH):
     chunk = {W['id']: W for W in words[k:k + CH]}
     json.dump(chunk, open(os.path.join(out, 'w%02d.json' % (k // CH)), 'w'), ensure_ascii=False, separators=(',', ':'))
 print('verbs with constructions', nc)
+
+import merge_ai_examples
+merge_ai_examples.run(out)
