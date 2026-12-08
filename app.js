@@ -488,15 +488,15 @@ ${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${
   options(W) {
     let fs = firstSense(W), rz = '';
     outer: for (const b of W.blocks) for (const x of b.senses) { const q = quizZh(x.zh); if (q) { fs = { pos: b.pos, s: x }; rz = q; break outer; } }
-    const right = { pos: fs.pos, zh: rz || fs.s.zh, ok: 1 };
+    const right = { pos: fs.pos, zh: rz || fs.s.zh, ok: 1, w: W.w };
     const seen = new Set([right.zh]);
     const out = [right];
     const cand = [];
     (W.near || []).forEach(n => { const r = DATA.byId[n[2]]; if (r) cand.push(r); });
     const same = DATA.index.filter(r => r[2] === fs.pos && r[0] !== W.id);
     for (let i = 0; i < 30 && same.length; i++) { const r = same[Math.floor(Math.random() * same.length)]; cand.push(DATA.byId[r[0]]); }
-    for (const c of cand) { if (out.length >= 4) break; const z = c && quizZh(c.z); if (z && !seen.has(z)) { seen.add(z); out.push({ pos: c.pos, zh: z, ok: 0 }); } }
-    for (let g = 0; out.length < 4 && g < 200; g++) { const r = DATA.index[Math.floor(Math.random() * DATA.index.length)]; const z = quizZh(r[3]); if (z && !seen.has(z) && r[0] !== W.id) { seen.add(z); out.push({ pos: r[2], zh: z, ok: 0 }); } }
+    for (const c of cand) { if (out.length >= 4) break; const z = c && quizZh(c.z); if (z && !seen.has(z)) { seen.add(z); out.push({ pos: c.pos, zh: z, ok: 0, w: c.w }); } }
+    for (let g = 0; out.length < 4 && g < 200; g++) { const r = DATA.index[Math.floor(Math.random() * DATA.index.length)]; const z = quizZh(r[3]); if (z && !seen.has(z) && r[0] !== W.id) { seen.add(z); out.push({ pos: r[2], zh: z, ok: 0, w: r[1] }); } }
     for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
     return out;
   },
@@ -504,9 +504,16 @@ ${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${
     const S = SESSION; const o = S.opts.list[i]; if (!o) return;
     const btns = $app.querySelectorAll('[data-o]');
     btns.forEach((b, k) => { if (S.opts.list[k].ok) b.classList.add('ok'); });
-    if (!o.ok) btns[i].classList.add('bad');
     KEYS = null;
-    setTimeout(() => this.answer(o.ok ? 'yes' : 'no'), o.ok ? 350 : 900);
+    if (o.ok) { setTimeout(() => this.answer('yes'), 350); return; }
+    // wrong pick: reveal which French word each meaning belongs to, then tap to see the correct card
+    const go = () => { KEYS = null; this.answer('no'); };
+    btns[i].classList.add('bad');
+    btns.forEach((b, k) => { const w = S.opts.list[k].w; if (w) b.insertAdjacentHTML('beforeend', `<span class="ow">${esc(w)}</span>`); b.onclick = go; b.classList.add('rev'); });
+    const tip = $app.querySelector('.tip'); if (tip) tip.textContent = '点击任意选项或按空格，查看正确单词卡片';
+    const d = $app.querySelector('.dock .in'); if (d) d.innerHTML = '<button class="step pri" id="gocard"><kbd>␣</kbd>查看单词</button>';
+    const g = document.getElementById('gocard'); if (g) g.onclick = go;
+    KEYS = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } };
   },
   answer(a) {
     const S = SESSION; this.snapshot();
