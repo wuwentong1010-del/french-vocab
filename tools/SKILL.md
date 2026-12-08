@@ -35,6 +35,10 @@ Before copying anything into `data/`, check that `meta.json` `ids` are identical
 2. **POS markers**: `POS_RE` reads v.t. / v.i. / v.pr. / v.t.indir. / n.m. / n.f. / n. / a. / adv. … with or without spaces ("v. t.").
    - A bare leading `m.` / `f.` becomes `n.m.` / `n.f.`, also after `pl.~x`.
    - `vt.` / `vi.` become `v.t.` / `v.i.`.
+   - Compound tags (a.indéf., pron.indéf., v.t.dir., a.num.card.inv., n.pr. …) match the generic first alternative of `POS_RE`; `pos_label()` composes their Chinese label.
+   - `LOC`: "<phrase> loc.adv./loc.prép./loc.conj./loc.adj. 中文" becomes its own block with `lead` = the phrase (e.g. même → "à même loc.adv. 直接"). An untranslated example glued before the phrase is cut off.
+   - Junk-note filter (〈英语〉, [助动词用être], [人名]…) drops a sense only if it has no lead and no examples.
+   - Regression check after any parser change: compare per-word sense counts with the previous data/ (0 words may lose senses).
    - `POS2`: an inline switch followed directly by French (e.g. `n. f. grosse légume 大人物`) starts its own POS block.
 3. **Senses**:
    - Split on sequential numbers `1.` `2.` (also `1、`, an undotted `1` before Chinese).
