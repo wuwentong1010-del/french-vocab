@@ -45,19 +45,40 @@ function saveSet() { SET.t = Date.now(); SET_DIRTY = true; LS.set('set', SET); L
 function logDay(kind) { const d = today(); SET.log[d] = SET.log[d] || { n: 0, r: 0 }; SET.log[d][kind]++; saveSet(); }
 
 /* ---------------- data ---------------- */
-const DATA = { index: null, meta: null, chunks: {}, byId: {}, order: null };
-async function loadIndex() {
-  const [ix, meta] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/meta.json').then(r => r.json())]);
-  DATA.index = ix; DATA.meta = meta;
-  ix.forEach(r => { DATA.byId[r[0]] = { id: r[0], w: r[1], pos: r[2], z: r[3] }; });
-  // per-user shuffled order (seeded)
-  const ids = ix.map(r => r[0]);
+const DATA = { index: null, meta: null, chunks: {}, byId: {}, order: null, builtin: null, inBook: null };
+const CW0 = 1000000; // custom word ids start here (built-in ids are the CSV numbers)
+function books() {
+  if (!SET.books) SET.books = { cur: 'main', list: [{ id: 'main', name: '法语词书', extra: [] }] };
+  if (!SET.cw) SET.cw = {};
+  return SET.books;
+}
+const curBook = () => { const b = books(); return b.list.find(x => x.id === b.cur) || b.list[0]; };
+function bookIds(b) { return b.id === 'main' ? DATA.builtin.map(r => r[0]).concat(b.extra || []) : (b.ids || []); }
+function shuffled(ids) {
+  ids = ids.slice();
   let s = SET.seed >>> 0;
   const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-  DATA.order = ids;
+  return ids;
+}
+const cwRow = W => { const b = W.blocks[0] || { pos: '', senses: [{ zh: '' }] }; return [W.id, W.w, b.pos || '', (b.senses[0] || { zh: '' }).zh]; };
+async function loadIndex() {
+  if (!DATA.builtin) {
+    const [ix, meta] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/meta.json').then(r => r.json())]);
+    DATA.builtin = ix; DATA.meta = meta;
+  }
+  books();
+  DATA.index = DATA.builtin.concat(Object.values(SET.cw).map(cwRow));
+  DATA.byId = {};
+  DATA.index.forEach(r => { DATA.byId[r[0]] = { id: r[0], w: r[1], pos: r[2], z: r[3] }; });
+  const b = curBook();
+  // per-user shuffled order (seeded); words added to a book later go to the end
+  const base = b.id === 'main' ? shuffled(DATA.builtin.map(r => r[0])).concat(b.extra || []) : shuffled(b.ids || []);
+  DATA.order = base.filter(id => DATA.byId[id]);
+  DATA.inBook = new Set(DATA.order);
 }
 async function getWord(id) {
+  if (+id >= CW0) return SET.cw[id];
   const k = DATA.meta.ids.indexOf(+id);
   const c = Math.floor(k / DATA.meta.chunk);
   if (!DATA.chunks[c]) DATA.chunks[c] = fetch(`data/w${pad(c)}.json`).then(r => r.json());
@@ -309,7 +330,7 @@ const Home = {
     $app.innerHTML = `<div class="wrap home">
 <div class="hd"><div><div class="d">${now.getMonth() + 1}月${now.getDate()}日 · 星期${wk}</div><div class="t">${greet}</div></div><div class="streak"><b>${streak()}</b>连续学习天数</div></div>
 <div class="box">
- <div class="book"><span class="n">法语词书</span><span class="c">共 ${total} 词</span></div>
+ <div class="book"><span class="n">${esc(curBook().name)}</span><span class="c">共 ${total} 词 · <button class="lnk" id="books">管理词书</button></span></div>
  <div class="pbar"><i style="width:${pct(c.s3)};background:var(--accent)"></i><i style="width:${pct(c.s2)};background:var(--ink)"></i><i style="width:${pct(c.s1)};background:#B9AE9C"></i></div>
  <div class="legend"><span class="a">复习完成 ${c.s3}</span><span class="b">已学习 ${c.s2}</span><span class="c">学习中 ${c.s1}</span><span class="d">未学习 ${c.s0}</span></div>
  <div class="eta"><span>按每日 ${SET.dailyNew} 词，预计学完</span><b>${etaTxt}</b></div>
@@ -332,6 +353,7 @@ const Home = {
     document.getElementById('dm').onclick = () => { SET.dailyNew = Math.max(5, SET.dailyNew - 5); saveSet(); this.render(); };
     document.getElementById('dp').onclick = () => { SET.dailyNew = Math.min(200, SET.dailyNew + 5); saveSet(); this.render(); };
     $app.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => { SET[sg.dataset.k] = +b.dataset.v; saveSet(); this.render(); }));
+    document.getElementById('books').onclick = () => Books.render();
     document.getElementById('goLearn').onclick = () => Session.start('learn');
     document.getElementById('goRev').onclick = () => Session.start('review');
     const lo = document.getElementById('logout'); if (lo) lo.onclick = async () => { if (await confirmBox('退出登录？', '本机进度会保留。')) { await Sync.push(); await SB.auth.signOut(); USER = null; Login.render(); } };
@@ -343,6 +365,168 @@ function navHTML(on) {
   return `<nav class="nav"><button class="${on === 'home' ? 'on' : ''}" data-nav="home">${SVG.home}首页</button><button class="${on === 'fav' ? 'on' : ''}" data-nav="fav">${SVG.star}收藏</button><button class="${on === 'lib' ? 'on' : ''}" data-nav="lib">${SVG.book}词库</button></nav>`;
 }
 function bindNav() { $app.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => ({ home: () => Home.render(), fav: () => Lib.render('fav'), lib: () => Lib.render('lib') })[b.dataset.nav]()); }
+
+/* ---------------- word books ---------------- */
+function formBox(title, fields, okText = '确定') {
+  // fields: [{k, label, ph, req}] → resolves {k: value} or null
+  return new Promise(res => {
+    $modal.innerHTML = `<div class="bg"><div class="dlg form"><div>${esc(title)}</div>${fields.map(f => `<label><span>${esc(f.label)}${f.req ? ' *' : ''}</span><input data-k="${f.k}" placeholder="${esc(f.ph || '')}" value="${esc(f.v || '')}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`).join('')}<div class="go"><button class="btn" data-a="0">取消</button><button class="btn p" data-a="1">${esc(okText)}</button></div></div></div>`;
+    const ins = [...$modal.querySelectorAll('input')]; if (ins[0]) ins[0].focus();
+    $modal.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
+      if (b.dataset.a === '0') { $modal.innerHTML = ''; return res(null); }
+      const out = {}; ins.forEach(i => { out[i.dataset.k] = i.value.trim(); });
+      const miss = fields.find(f => f.req && !out[f.k]);
+      if (miss) { toast(`请填写${miss.label}`); return; }
+      $modal.innerHTML = ''; res(out);
+    });
+  });
+}
+const normW = s => String(s || '').normalize('NFC').trim().replace(/[’`]/g, "'").replace(/\s+/g, ' ').toLowerCase();
+const POS_TOK = /(?:^|\s)(v\.\s?t\.\s?indir\.|v\.\s?t\.|v\.\s?i\.|v\.\s?pr\.|v\.\s?impers\.|n\.\s?m\.\s?pl\.|n\.\s?f\.\s?pl\.|n\.\s?m\.|n\.\s?f\.|n\.|a\.|adj\.|adv\.|prép\.|conj\.|interj\.|pron\.)(?=\s|$)/g;
+// turn a free-text meaning ("n.f. 1. 小街 2. 空隙" or "小街；胡同") into card blocks
+function parseMeaning(raw, pos, ex, exZh) {
+  raw = String(raw || '').replace(/\s+/g, ' ').trim();
+  const parts = []; let m, last = 0, lastPos = pos || '';
+  POS_TOK.lastIndex = 0;
+  while ((m = POS_TOK.exec(raw))) { const t = raw.slice(last, m.index).trim(); if (t) parts.push([lastPos, t]); lastPos = m[1].replace(/\s/g, '').replace(/^adj\./, 'a.'); last = m.index + m[0].length; }
+  const t = raw.slice(last).trim(); if (t || !parts.length) parts.push([lastPos, t]);
+  const blocks = parts.map(([p, txt]) => {
+    let ss = txt.split(/(?:^|\s)\d{1,2}[.、)]\s*/).map(x => x.trim()).filter(Boolean);
+    if (!ss.length) ss = [txt];
+    return { pos: p, label: '', senses: ss.map(z => ({ zh: z.replace(/^[;；,，\s]+|[;；,，\s]+$/g, ''), x: null })) };
+  });
+  if (ex && blocks[0] && blocks[0].senses[0]) blocks[0].senses[0].x = [ex, exZh || ''];
+  return blocks;
+}
+const BUILTIN_BY_W = () => { if (!DATA._bw) { DATA._bw = new Map(); DATA.builtin.forEach(r => { if (!DATA._bw.has(normW(r[1]))) DATA._bw.set(normW(r[1]), r[0]); }); } return DATA._bw; };
+// add words [{w, ipa, pos, zh, en, ex, exZh}] to the current book; returns {added, dict, dup, bad}
+function addWords(list) {
+  const b = curBook(), have = new Map();
+  bookIds(b).forEach(id => { const r = DATA.byId[id]; if (r) have.set(normW(r.w), id); });
+  const cwByW = new Map(Object.values(SET.cw).map(W => [normW(W.w), W.id]));
+  let added = 0, dict = 0, dup = 0, bad = 0;
+  for (const it of list) {
+    const key = normW(it.w);
+    if (!key || !/[a-zà-ÿœæ]/i.test(key)) { bad++; continue; }
+    if (have.has(key)) { dup++; continue; }
+    let id = BUILTIN_BY_W().get(key);
+    if (id) dict++;
+    else if (cwByW.has(key)) id = cwByW.get(key);
+    else {
+      if (!it.zh) { bad++; continue; }
+      SET.cwn = Math.max(SET.cwn || 0, ...Object.keys(SET.cw).map(Number).map(n => n - CW0 + 1), 0);
+      id = CW0 + SET.cwn; SET.cwn++;
+      SET.cw[id] = { id, w: it.w.trim(), ipa: it.ipa ? (/^\[/.test(it.ipa) ? it.ipa : `[${it.ipa}]`) : '', en: it.en || '', forms: '', blocks: parseMeaning(it.zh, it.pos, it.ex, it.exZh), usage: [], exs: [], rel: {}, custom: 1 };
+      cwByW.set(key, id);
+    }
+    if (b.id === 'main') (b.extra = b.extra || []).push(id); else (b.ids = b.ids || []).push(id);
+    have.set(key, id); added++;
+  }
+  saveSet();
+  return { added, dict, dup, bad };
+}
+// file → rows of {w, ipa, pos, zh, en, ex, exZh}
+const COLS = {
+  w: ['单词', '词', '法语', '法语单词', 'word', 'mot', 'mots', 'french', 'français'],
+  ipa: ['音标', 'ipa', 'phonétique', 'phonetic', '发音'],
+  pos: ['词性', 'pos', 'nature'],
+  zh: ['释义', '中文', '中文释义', '意思', '解释', 'meaning', 'chinese', 'définition', 'sens'],
+  en: ['英文', '英文释义', 'english', 'en', 'anglais'],
+  ex: ['例句', 'example', 'exemple'],
+  exZh: ['例句翻译', '翻译', '例句中文', 'translation', 'traduction'],
+};
+function rowsToWords(rows) {
+  rows = rows.filter(r => r && r.some(c => String(c == null ? '' : c).trim()));
+  if (!rows.length) return [];
+  const head = rows[0].map(c => normW(c));
+  const idx = {};
+  for (const [k, names] of Object.entries(COLS)) { const i = head.findIndex(h => names.includes(h)); if (i >= 0) idx[k] = i; }
+  let body = rows;
+  if (idx.w !== undefined) body = rows.slice(1);
+  else if (rows[0].length >= 4 && /^\d+$/.test(String(rows[0][0]).trim())) Object.assign(idx, { w: 1, ipa: 2, zh: 3 });   // "#,单词,音标,释义" without a header
+  else Object.assign(idx, { w: 0, zh: 1 });
+  const g = (r, k) => idx[k] === undefined ? '' : String(r[idx[k]] == null ? '' : r[idx[k]]).trim();
+  return body.map(r => ({ w: g(r, 'w'), ipa: g(r, 'ipa'), pos: g(r, 'pos'), zh: g(r, 'zh'), en: g(r, 'en'), ex: g(r, 'ex'), exZh: g(r, 'exZh') }));
+}
+function loadScript(src) { return new Promise((res, rej) => { if (window.XLSX) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+async function readFile(file) {
+  await loadScript('vendor/xlsx.mini.min.js');
+  const buf = await file.arrayBuffer();
+  const wb = /\.csv$/i.test(file.name) ? XLSX.read(new TextDecoder('utf-8').decode(buf).replace(/^﻿/, ''), { type: 'string', raw: true }) : XLSX.read(buf, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  return rowsToWords(XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }));
+}
+const Books = {
+  render() {
+    VIEW = 'books'; KEYS = null; setBody('hasnav');
+    const B = books();
+    const stat = b => { const ids = bookIds(b).filter(id => DATA.byId[id]); let done = 0; ids.forEach(id => { if ((P(id).s || 0) >= 2) done++; }); return { n: ids.length, done }; };
+    $app.innerHTML = `<div class="wrap home"><div class="hd"><div><div class="d">词书管理</div><div class="t">Livres</div></div></div>
+<div class="books">${B.list.map(b => { const st = stat(b), on = b.id === B.cur; return `<div class="box bk${on ? ' on' : ''}">
+ <div class="book"><span class="n">${esc(b.name)}${on ? '<span class="chip">当前</span>' : ''}</span><span class="c">${st.n} 词 · 已学 ${st.done}</span></div>
+ <div class="acts">${on ? '' : `<button class="btn" data-sw="${b.id}">切换到这本</button>`}<button class="btn" data-rs="${b.id}">重置进度</button>${b.id === 'main' ? '' : `<button class="btn" data-rn="${b.id}">重命名</button><button class="btn dang" data-del="${b.id}">删除</button>`}</div>
+</div>`; }).join('')}</div>
+<div class="lbl">当 前 词 书 · ${esc(curBook().name)}</div>
+<div class="box"><div class="go"><button class="btn p" id="addw">添加单词</button><button class="btn" id="imp">导入 Excel / CSV</button></div>
+<input type="file" id="file" accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
+<div class="hint">导入文件第一行写列名：<b>单词</b>（必填）、<b>释义</b>（中文，词典里已有的词可不填）、音标、词性、英文、例句、例句翻译。重复的单词会自动跳过。</div></div>
+<div class="go" style="margin-top:14px"><button class="btn" id="newb">＋ 新建词书</button></div>
+</div>${navHTML('home')}`;
+    bindNav();
+    const again = () => { loadIndex().then(() => this.render()); };
+    $app.querySelectorAll('[data-sw]').forEach(x => x.onclick = async () => { B.cur = x.dataset.sw; saveSet(); LS.set('sess', null); await loadIndex(); toast('已切换词书'); Home.render(); });
+    $app.querySelectorAll('[data-rs]').forEach(x => x.onclick = async () => {
+      const b = B.list.find(y => y.id === x.dataset.rs);
+      if (!await confirmBox(`重置「${b.name}」的学习进度？`, '这本书里所有单词回到未学习（收藏和笔记保留）。同一个单词若也在别的词书里，进度一起重置。此操作无法撤销。', '重置')) return;
+      let n = 0; bookIds(b).forEach(id => { const r = PROG[id]; if (r && (r.s || r.st || r.due)) { saveProg(id, { s: 0, fav: r.fav, note: r.note }); n++; } });
+      if (b.id === B.cur) LS.set('sess', null);
+      toast(`已重置 ${n} 个单词`); this.render();
+    });
+    $app.querySelectorAll('[data-rn]').forEach(x => x.onclick = async () => {
+      const b = B.list.find(y => y.id === x.dataset.rn);
+      const v = await formBox('重命名词书', [{ k: 'name', label: '名称', v: b.name, req: 1 }]); if (!v) return;
+      b.name = v.name; saveSet(); this.render();
+    });
+    $app.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => {
+      const b = B.list.find(y => y.id === x.dataset.del);
+      if (!await confirmBox(`删除「${b.name}」？`, '词书和其中自建的单词会被删除，单词的学习记录保留。此操作无法撤销。', '删除')) return;
+      B.list = B.list.filter(y => y !== b);
+      if (B.cur === b.id) { B.cur = 'main'; LS.set('sess', null); }
+      const used = new Set(); B.list.forEach(y => bookIds(y).forEach(id => used.add(id)));
+      Object.keys(SET.cw).forEach(id => { if (!used.has(+id)) delete SET.cw[id]; });
+      saveSet(); toast('已删除'); again();
+    });
+    document.getElementById('newb').onclick = async () => {
+      const v = await formBox('新建词书', [{ k: 'name', label: '名称', ph: '例如：DELF B1 补充', req: 1 }], '创建'); if (!v) return;
+      const id = 'b' + Date.now().toString(36);
+      B.list.push({ id, name: v.name, ids: [] }); B.cur = id; saveSet(); LS.set('sess', null);
+      toast('已创建并切换到新词书'); again();
+    };
+    document.getElementById('addw').onclick = async () => {
+      const v = await formBox(`添加到「${curBook().name}」`, [
+        { k: 'w', label: '单词', ph: 'ruelle', req: 1 }, { k: 'zh', label: '中文释义', ph: '词典里已有的词可不填' }, { k: 'pos', label: '词性', ph: 'n.f.' },
+        { k: 'ipa', label: '音标', ph: 'rɥɛl' }, { k: 'en', label: '英文释义' }, { k: 'ex', label: '例句' }, { k: 'exZh', label: '例句翻译' }], '添加');
+      if (!v) return;
+      const r = addWords([v]);
+      toast(r.dup ? '这个单词已在当前词书里，没有重复添加' : r.bad ? '词典里没有这个词，请填写中文释义' : r.dict ? '已添加（用内置词典的完整释义）' : '已添加');
+      again();
+    };
+    const file = document.getElementById('file');
+    document.getElementById('imp').onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files[0]; if (!f) return;
+      toast('读取中…');
+      try {
+        const rows = await readFile(f);
+        if (!rows.length) return toast('文件里没有找到单词');
+        const r = addWords(rows);
+        await loadIndex(); this.render();
+        await confirmBox('导入完成', `新增 ${r.added} 个（其中 ${r.dict} 个用内置词典的完整释义）· 重复跳过 ${r.dup} 个${r.bad ? ` · 无法识别 ${r.bad} 行（缺单词或释义）` : ''}`, '好', '关闭');
+      } catch (e) { console.warn(e); toast('读取失败：' + (e.message || e)); }
+      file.value = '';
+    };
+  },
+};
 
 /* ---------------- library / favourites ---------------- */
 const Lib = {
@@ -364,6 +548,7 @@ ${mode === 'lib' ? `<div class="filters">${Object.entries(st).map(([k, v]) => `<
     const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
     const nq = norm(q);
     let rows = DATA.index.filter(r => {
+      if (!DATA.inBook.has(r[0])) return false;
       const p = P(r[0]);
       if (mode === 'fav' && !p.fav) return false;
       if (mode === 'lib' && this.filter !== 'all' && String(p.s || 0) !== this.filter) return false;
