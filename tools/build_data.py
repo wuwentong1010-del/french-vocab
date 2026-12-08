@@ -207,8 +207,39 @@ class Mk:
     def end(self): return self.b
     def group(self, i): return self.g[i]
 
+# "~" stands for the headword in the dictionary text: "~sec", "chasse aux ~s", "se ~"
+TILDE_FIX = {('licencier', '~sec'): 'licenciement sec'}
+TILDE_SUF = {'s', 'x', 'e', 'es', 'aux', 'ne', 'nes', 'le', 'les', 'te', 'tes', 'se', 'ses', 'ée', 'ées', 'é', 'és', 'ment'}
+def expand_tilde(s, w):
+    for (hw, a), b in TILDE_FIX.items():
+        if hw == w:
+            s = s.replace(a, b)
+    def rep(m):
+        pre, tail = s[:m.start()], m.group(1)
+        if re.search(r'(?:pl\.\s?|复数\s?|或\s?|\d\s?|[A-ZÀ-Ý])$', pre) or re.match(r'\s?\d', s[m.end():m.end() + 2]) and not tail:
+            return m.group(0)
+        if tail in TILDE_SUF:
+            if tail == 'aux':
+                out = w[:-2] + 'aux' if w.endswith('al') else w[:-3] + 'aux' if w.endswith('ail') else w + 'aux'
+            elif tail == 'ment' and w.endswith('er'):
+                out = w[:-2] + 'ement'
+            elif w.endswith('e') and tail.startswith('e'):
+                out = w + tail[1:]
+            elif w.endswith('é') and tail.startswith('é'):
+                out = w + tail[1:]
+            else:
+                out = w + tail
+        elif tail:
+            out = w + ' ' + tail
+        else:
+            out = w
+        if pre and re.match('[%s]' % LAT, pre[-1]) and pre[-1] not in "'’":
+            out = ' ' + out
+        return out
+    return re.sub(r"~([%s]*)" % LAT, rep, s)
+
 def parse_zh(raw, word):
-    s = clean(raw)
+    s = expand_tilde(clean(raw), word)
     usage = []
     if '常见用法' in s:
         s, u = s.split('常见用法', 1)
@@ -437,6 +468,13 @@ for i in ids:
 def terms(zh):
     t = re.sub(r'[\[〈【（(][^\]〉】）)]*[\]〉】）)]', '', zh)
     return [x for x in re.split(r'[，,；;、。\s的]', t) if x]
+def is_sentence(fr):
+    """a full sentence (not a phrase): capital start or 4+ words, ending with . ! ? …"""
+    fr = fr.strip()
+    return len(fr.split()) >= 3 and bool(re.search(r'[.!?…]\s*[»"”)]?$', fr)) and (
+        bool(re.match(r'^[«"“(—\-\s]*[A-ZÀ-ÝÉÈÊÔÎÇŒ]', fr)) or len(fr.split()) >= 4) or bool(
+        re.match(r"^(?:je|j'|tu|il|elle|on|nous|vous|ils|elles|c'|ce|ça|cela) ", fr, re.I) and len(fr.split()) >= 4)
+
 used_total = 0
 for W in words:
     stem0 = W['w'][:max(3, len(W['w']) - 3)].lower()
@@ -445,33 +483,40 @@ for W in words:
             and not re.match(r'^(v|n|a|adj|adv|prép|conj|interj|pron)\.', e[0]) and stem0 in e[0].lower()]
     pool.sort(key=lambda e: len(e[0]))
     used = set()
-    for b in W['blocks']:
-        for s in b['senses']:
-            stem = W['w'][:max(3, len(W['w']) - 3)].lower()
-            def score(e):
-                fr = e[0]
-                return (0 if stem in fr.lower() else 1, 0 if '[' not in e[1] else 1, 0 if len(fr.split()) >= 3 else 1, abs(len(fr) - 35))
-            cands = [e for e in s['ex'] if len(e[0]) <= 80]
-            best = min(cands, key=score) if cands else None
-            if not best:
-                ts = terms(s['zh'])
-                scored = []
-                for k, e in enumerate(pool):
-                    if k in used:
-                        continue
-                    sc = sum(1 for t in ts if t and t in e[1])
-                    if sc:
-                        scored.append((-sc, len(e[0]), k))
-                if scored:
-                    scored.sort(); k = scored[0][2]; used.add(k); best = pool[k]; s['src'] = 'ex'
-            if best:
-                # an example that starts with a part-of-speech label ("n.m. orge mondé") is a parse slip
-                fr0 = re.sub(r'^(?:(?:v|n|a|adj|adv|t|i|pr|m|f|dir|ind|indir)\.\s?)+\)?\s*', '', best[0]).strip()
-                best = (fr0, best[1]) if len(fr0.split()) >= 1 and len(fr0) >= 3 and fr0 != best[0] or fr0 == best[0] else None
-                if best and len(best[0]) < 3:
-                    best = None
-            s['x'] = list(best) if best else None
-            del s['ex']
+    stem = W['w'][:max(3, len(W['w']) - 3)].lower()
+    def score(e):
+        fr = e[0]
+        return (0 if is_sentence(fr) else 1, 0 if stem in fr.lower() else 1, 0 if '[' not in e[1] else 1, 0 if len(fr.split()) >= 3 else 1, abs(len(fr) - 35))
+    senses = [s for b in W['blocks'] for s in b['senses']]
+    for s in senses:
+        cands, seen = [], set()
+        for e in s['ex']:
+            fr0 = re.sub(r'^(?:(?:v|n|a|adj|adv|t|i|pr|m|f|dir|ind|indir)\.\s?)+\)?\s*', '', e[0]).strip()
+            if 3 <= len(fr0) <= 120 and fr0.lower() not in seen:
+                seen.add(fr0.lower()); cands.append((fr0, e[1]))
+        s['ex'] = cands
+    # borrow sentences from the ex CSV whose translation shares words with the meaning:
+    # first for senses with no example at all, then for senses that only have phrases
+    for phase in (0, 1):
+        for s in senses:
+            if (phase == 0 and s['ex']) or (phase == 1 and (not s['ex'] or any(is_sentence(e[0]) for e in s['ex']))):
+                continue
+            ts = terms(s['zh'])
+            scored = []
+            for k, e in enumerate(pool):
+                if k in used or (phase == 1 and not is_sentence(e[0])):
+                    continue
+                sc = sum(1 for t in ts if t and t in e[1])
+                if sc:
+                    scored.append((-sc, len(e[0]), k))
+            if scored:
+                scored.sort(); k = scored[0][2]; used.add(k); s['ex'].append(tuple(pool[k])); s['src'] = 'ex'
+    for s in senses:
+        cands = s.pop('ex')
+        best = min(cands, key=score) if cands else None
+        s['x'] = list(best) if best else None
+        if len(cands) > 1:
+            s['xs'] = [list(e) for e in cands]
     W['exs'] = [list(e) for e in pool[:3]]
 
 # near-form words (Levenshtein <= 2, length diff <= 2)

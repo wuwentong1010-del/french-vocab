@@ -196,9 +196,12 @@ function shortMeaning(W, n = 2) {
   for (const b of W.blocks) for (const s of b.senses) { const z = quizZh(s.zh); if (z && out.length < n && !out.some(o => o.zh === z)) out.push({ pos: b.pos, zh: z }); }
   return out;
 }
+// every example of a sense: [fr, zh] or [fr, zh, 1] for AI-written ones
+const exList = s => s.xs ? s.xs : s.x ? [s.ai ? [s.x[0], s.x[1], 1] : s.x] : [];
+const exHTML = e => `<div class="ex">${spkBtn(e[0], 1)}<div class="t"><span class="fr">${esc(e[0])}${e[2] ? '<span class="aitag">AI生成</span>' : ''}</span><span class="cz">${esc(e[1])}</span></div></div>`;
 function sentenceFor(W) {
   const c = [];
-  W.blocks.forEach(b => b.senses.forEach(s => { if (s.x) c.push(s.ai ? [s.x[0], s.x[1], 1] : s.x); }));
+  W.blocks.forEach(b => b.senses.forEach(s => exList(s).forEach(e => c.push(e))));
   (W.exs || []).forEach(e => c.push(e));
   const good = c.filter(e => e[0].split(' ').length >= 4 && e[0].length <= 110);
   // CSV sentences first; AI-written ones only when the book has none that fits
@@ -249,7 +252,7 @@ function cardHTML(W, opts = {}) {
   if (W.cx && W.cx.length) L.push(`<div class="cx"><div class="cxh">固定搭配</div>${W.cx.map(c => `<div class="c"><b>${esc(c[0])}</b>${c[2] ? '<sup class="star">*</sup>' : ''}<span>${esc(c[1])}</span></div>`).join('')}</div>`);
   W.blocks.forEach((b, bi) => {
     const lim = opts.all ? 999 : 5;
-    const items = b.senses.filter(s => !/^[(（]\d[)）]/.test(s.zh)).slice(0, lim).map(s => `<li><div class="zh">${s.lead ? `<span class="lead">${esc(s.lead)}</span>` : ''}${esc(s.zh)}</div>${s.x ? `<div class="ex">${spkBtn(s.x[0], 1)}<div class="t"><span class="fr">${esc(s.x[0])}${s.ai ? '<span class="aitag">AI生成</span>' : ''}</span><span class="cz">${esc(s.x[1])}</span></div></div>` : ''}</li>`).join('');
+    const items = b.senses.filter(s => !/^[(（]\d[)）]/.test(s.zh)).slice(0, lim).map(s => `<li><div class="zh">${s.lead ? `<span class="lead">${esc(s.lead)}</span>` : ''}${esc(s.zh)}</div>${exList(s).map(exHTML).join('')}</li>`).join('');
     L.push(`<div class="posblk"><div class="poshd">${esc(b.lead ? b.lead + ' ' : '')}${esc(b.pos)}<small>${esc(b.label || '')}</small></div><ol class="mean">${items}</ol>${b.senses.length > lim ? `<button class="more" data-all="1">展开全部 ${b.senses.length} 条 ${esc(b.pos)} 释义</button>` : ''}</div>`);
   });
   if (W.usage && W.usage.length) {

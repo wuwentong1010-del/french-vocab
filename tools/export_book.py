@@ -32,10 +32,11 @@ def row(W):
             n += 1
             z = (s.get('lead') + ' ' if s.get('lead') else '') + s['zh']
             meanings.append(f'{n}. {z}')
-            if s.get('x'):
-                fr, zh = s['x']
-                examples.append(f"{n}. {fr} — {zh}" + (' [AI生成]' if s.get('ai') else ''))
-                if ex1 is None and not s.get('ai'):
+            exs = s.get('xs') or ([s['x'] + ([1] if s.get('ai') else [])] if s.get('x') else [])
+            for e in exs:
+                fr, zh = e[0], e[1]
+                examples.append(f"{n}. {fr} — {zh}" + (' [AI生成]' if len(e) > 2 else ''))
+                if ex1 is None and len(e) < 3:
                     ex1 = (fr, zh)
     ex1 = ex1 or (W['blocks'][0]['senses'][0].get('x') if W['blocks'] and W['blocks'][0]['senses'] else None) or ('', '')
     rel = W.get('rel') or {}
