@@ -168,8 +168,9 @@ document.addEventListener('keydown', e => {
 });
 function firstSense(W) { for (const b of W.blocks) for (const s of b.senses) return { pos: b.pos, s }; return { pos: '', s: { zh: '' } }; }
 function shortMeaning(W, n = 2) {
+  // used as the spelling prompt: Chinese only, so the French word is never shown
   const out = [];
-  for (const b of W.blocks) for (const s of b.senses) { if (out.length < n) out.push({ pos: b.pos, zh: s.zh }); }
+  for (const b of W.blocks) for (const s of b.senses) { const z = quizZh(s.zh); if (z && out.length < n && !out.some(o => o.zh === z)) out.push({ pos: b.pos, zh: z }); }
   return out;
 }
 function sentenceFor(W) {
