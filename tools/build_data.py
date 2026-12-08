@@ -532,3 +532,5 @@ print('verbs with constructions', nc)
 
 import merge_ai_examples
 merge_ai_examples.run(out)
+import forms
+forms.run(out)

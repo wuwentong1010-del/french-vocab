@@ -202,14 +202,27 @@ function quizZh(z) {
 }
 
 /* ---------------- full word card ---------------- */
+function fxLine(W) {
+  // compact dictionary style: "orphelin, e" · "beau (bel), belle" · "nasal, e; pl. nasaux" · "pl. oiseaux"
+  const w = W.w, g = k => (W.fx.find(f => f[0] === k) || [])[1];
+  const ms = g('阳性单数'), alt = g('阳性单数（元音前）'), fs = g('阴性单数'), mp = g('阳性复数'), sp = g('复数');
+  if (sp) return `${w}; pl. ${sp}`;
+  if (!fs) return null;
+  let t = (ms || w) + (alt ? ` (${alt})` : '') + ', ' + (fs === w + 'e' ? 'e' : fs);
+  const regPl = /[sxz]$/.test(w) ? w : w + 's';
+  if (mp && mp !== regPl) t += `; pl. ${mp}`;
+  return t;
+}
 function cardHTML(W, opts = {}) {
   const rec = P(W.id);
   const L = [], R = [];
+  const fl = W.fx && W.fx.length ? fxLine(W) : null;
   L.push(`<div class="word">${esc(W.w)}</div>`);
-  L.push(`<div class="wline"><span class="ipa">${esc(W.ipa)}</span>${spkBtn(W.w)}${W.forms && W.forms !== W.w && !W.infl && !/^\(/.test(W.forms) ? `<span class="forms">${esc(W.forms)}</span>` : ''}</div>`);
+  L.push(`<div class="wline"><span class="ipa">${esc(W.ipa)}</span>${spkBtn(W.w)}${W.forms && W.forms !== W.w && !W.infl && !fl && !/^\(/.test(W.forms) ? `<span class="forms">${esc(W.forms)}</span>` : ''}</div>`);
   if (W.en) L.push(`<div class="engl">${esc(W.en)}</div>`);
+  if (fl) L.push(`<h3>阴阳性 · 单复数</h3><div class="fxl">${esc(fl)}</div>`);
   L.push('<h3>释义</h3>');
-  if (W.infl && W.infl.length) L.push(`<div class="infl">${W.infl.map(f => `<span class="k">${esc(f[0])}</span><span class="f">${esc(f[1])}</span>`).join('')}</div>`);
+  if (!fl && W.infl && W.infl.length) L.push(`<div class="infl">${W.infl.map(f => `<span class="k">${esc(f[0])}</span><span class="f">${esc(f[1])}</span>`).join('')}</div>`);
   if (W.cx && W.cx.length) L.push(`<div class="cx"><div class="cxh">固定搭配</div>${W.cx.map(c => `<div class="c"><b>${esc(c[0])}</b>${c[2] ? '<sup class="star">*</sup>' : ''}<span>${esc(c[1])}</span></div>`).join('')}</div>`);
   W.blocks.forEach((b, bi) => {
     const lim = opts.all ? 999 : 5;

@@ -200,3 +200,4 @@ body.hasnav{padding-bottom:calc(80px + var(--safe-b))}
 .cx .c span{color:var(--ink);font-size:.92rem}
 .star{color:var(--accent);font-size:.7rem;vertical-align:super}
 .aitag{display:inline-block;margin-left:6px;padding:0 4px;font-family:-apple-system,'Noto Sans CJK SC',sans-serif;font-size:.62rem;line-height:1.5;color:var(--mute);border:1px solid currentColor;border-radius:3px;vertical-align:2px;font-weight:400;font-style:normal;letter-spacing:0}
+.fxl{font-family:'EB Garamond',serif;font-size:1.15rem;font-weight:600;margin:2px 0 14px}
