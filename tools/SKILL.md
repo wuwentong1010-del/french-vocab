@@ -52,22 +52,31 @@ Before copying anything into `data/`, check that `meta.json` `ids` are identical
 
    A bracket at the start is allowed only for domain tags (地质, 建, 医…). Short tails such as "[寒冷] 引起的颤抖" stay part of the translation.
 5. **Junk senses are dropped**: no Chinese left outside brackets, starts with 的, `[人名]…`, `类似的有`, `感叹词`. A leading `性数不变` is stripped. A word never ends up with zero senses.
-6. **Examples per sense**:
-   - The sense's own inline example comes first.
-   - Otherwise borrow from the ex CSV (`src:'ex'`). The sentence must have 2+ words, must not start with a POS label, and must contain the word's stem.
+6. **"~" stands for the headword** (`expand_tilde`, run on the zh CSV text):
+   - `~` alone becomes the word; `~` + an ending in `TILDE_SUF` (s, x, e, es, aux, ée, ment …) becomes the inflected form (`~aux` → nasal → nasaux).
+   - Any other glued text keeps the word plus a space (`~ de qch`).
+   - Cases the rule gets wrong go in `TILDE_FIX` as `(word, '~text'): 'full text'`, e.g. licencier `~sec` → `licenciement sec`.
+   - Check after a build: no example or lead may still contain `~`.
+7. **Examples per sense (several allowed)**:
+   - Every sense has `x` (the first, best example) and `xs` (all of them: phrases and sentences, each `[fr, zh]`, AI ones `[fr, zh, 1]`). The card lists them all, each with its own speaker button.
+   - `is_sentence(fr)`: 3+ words, ends with . ! ? …, and starts with a capital (or a subject pronoun with 4+ words). Anything else counts as a phrase.
+   - Order: the sense's own inline examples first, then deduplicated borrowed ones.
+   - Borrowing from the ex CSV (`src:'ex'`) has 2 phases. Phase 0 gives a pool sentence to senses with no example; phase 1 gives one to senses that only have phrases. A borrowed sentence must have 2+ words, must not start with a POS label, must contain the word's stem, and is used once per word.
    - A POS-label prefix on an example's French part is stripped.
-7. **AI examples**: `tools/ai_examples.tsv` has the columns `key(id.block.sense) \t fr \t zh \t meaning`.
-   - They fill only senses that have no example, and the sense gets `ai:1`. The card shows a small **「AI生成」** tag (never "Claude生成") and the example has TTS.
-   - They are matched by the meaning's Chinese characters first and by key second, so a re-parse doesn't misplace them.
-   - New senses without examples: write a short DELF-level sentence plus its Chinese for each, append rows to the TSV, then re-run.
-8. **Gender/number forms** (`tools/forms.py` → `W.fx`):
+8. **AI examples**: `tools/ai_examples.tsv` has the columns `key(id.block.sense) \t fr \t zh \t meaning`.
+   - Only senses with **no full sentence** get one. A sense with a sentence from the CSVs is never touched.
+   - No example at all: the AI sentence becomes `x` with `ai:1`. Phrases only: the phrases stay and the AI sentence is appended to `xs` as `[fr, zh, 1]`.
+   - The card shows a small **「AI生成」** tag on each AI example (never "Claude生成"), and the example has TTS.
+   - The TSV is read as a list (two rows can share a key after a parser change). Matching order: exact Chinese meaning, then prefix match, then key for rows without a meaning. So a re-parse doesn't misplace them.
+   - To fill gaps: list senses with no sentence after a build, write one short DELF-level sentence that contains the word plus its Chinese for each (in batches of ~300 rows; check each batch's keys), append rows with the meaning in column 4, then re-run. After merging, the count of senses without a sentence should be near 0, and no sense that had an example may lose it.
+9. **Gender/number forms** (`tools/forms.py` → `W.fx`):
    - Built from the CSV note ("nasal, ale; pl.~aux"). Irregular cases are in `MANUAL` (beau/bel, vieux/vieil, mou/mol, …).
    - The card shows its own section 「阴阳性 · 单复数」 after the English line in compact form: `orphelin, e` · `bon, bonne` · `beau (bel), belle; pl. beaux`. The plural is shown only when irregular.
-9. **Verbs**:
+10. **Verbs**:
    - verbecc builds the présent table, with the group, the stem-change highlight and `note` (e.g. `aèr- → aér-`).
    - `pp` / `ppr` are past and present participles, flagged when irregular. gésir has no pp.
    - Constructions are in `cx`; Claude-added ones are marked * (`tools/constr_extra.py`).
-10. **Quiz and spelling never show the French word**: `quizZh` strips French and brackets from the 4-choice meanings, and spelling shows only IPA + Chinese + TTS. TTS expands `qn`/`qqn` to quelqu'un and `qch` to quelque chose.
+11. **Quiz and spelling never show the French word**: `quizZh` strips French and brackets from the 4-choice meanings, and spelling shows only IPA + Chinese + TTS. TTS expands `qn`/`qqn` to quelqu'un and `qch` to quelque chose.
 
 ## Audit before release
 
@@ -77,6 +86,8 @@ Run quick checks over the new data:
 - translations containing French phrases;
 - meanings containing sense numbers;
 - words with 0 senses;
+- examples or leads still containing `~`;
+- senses without a full sentence (should be near 0);
 - spot-check ruelle, légume, prendre, orge, amour.
 
 Compare old vs new blocks and look at a random sample of diffs.

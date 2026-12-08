@@ -21,20 +21,21 @@ def is_sentence(fr):
 
 def run(out):
     tsv = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ai_examples.tsv')
-    ex = {}
+    ex = []  # a list, not a dict: keys are positions and two rows can share one after a parser change
     for line in open(tsv, encoding='utf-8'):
         if line.startswith('#') or not line.strip():
             continue
         k, fr, zh, mean = (line.rstrip('\n').split('\t') + [''])[:4]
-        ex[k] = [fr, zh, mean]
+        ex.append((k, [fr, zh, mean]))
     byid = {}
-    for k, v in ex.items():
-        byid.setdefault(k.split('.')[0], {})[k] = v
+    for i, (k, v) in enumerate(ex):
+        byid.setdefault(k.split('.')[0], {})[i] = (k, v)
     n = miss = 0
     for f in sorted(glob.glob(os.path.join(out, 'w*.json'))):
         d = json.load(open(f, encoding='utf-8'))
         for wid, W in d.items():
-            mine = {k: v for k, v in byid.get(str(W['id']), {}).items()}
+            rows = byid.get(str(W['id']), {})
+            mine = {i: kv[1] for i, kv in rows.items()}
             used = set()
             for bi, b in enumerate(W['blocks']):
                 for si, s in enumerate(b['senses']):
@@ -42,12 +43,15 @@ def run(out):
                     if any(is_sentence(e[0]) for e in exs):
                         continue
                     # match by meaning text first (indices can move when the parser changes), then by position
-                    k = next((k for k, v in mine.items() if same(v[2], s['zh']) and k not in used), None)
+                    # exact meaning first, then prefix match, then position (rows without a meaning)
+                    z = norm(s['zh'])
+                    k = next((i for i, v in mine.items() if i not in used and z and norm(v[2]) == z), None)
+                    if k is None:
+                        k = next((i for i, v in mine.items() if i not in used and same(v[2], s['zh'])), None)
                     if k is None:
                         k0 = '%s.%d.%d' % (W['id'], bi, si)
-                        if k0 in mine and k0 not in used and not mine[k0][2]:
-                            k = k0
-                    if k:
+                        k = next((i for i, kv in rows.items() if i not in used and kv[0] == k0 and not kv[1][2]), None)
+                    if k is not None:
                         used.add(k); n += 1
                         if not exs:
                             s['x'] = mine[k][:2]; s['ai'] = 1
