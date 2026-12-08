@@ -186,6 +186,19 @@ function boldWord(sentence, w) {
   return esc(sentence).replace(re, (m, a, b) => `${a}<b>${b}</b>`);
 }
 
+// Chinese-only meaning for the 4-choice quiz: drop French words, ~, tags like [转] and notes with Latin text
+function quizZh(z) {
+  if (!z) return '';
+  let t = String(z)
+    .replace(/[\[〔【][^\]〕】]*[\]〕】]/g, '')
+    .replace(/[（(][^）)]*[A-Za-zÀ-ÿœ~][^）)]*[）)]/g, '')
+    .replace(/[①-⑳]/g, '')
+    .replace(/[A-Za-zÀ-ÿœŒ'’~.+\-]+(?:[\s,]+[A-Za-zÀ-ÿœŒ'’~.+\-]+)*/g, ' ')
+    .replace(/\s+/g, '')
+    .replace(/^[,，;；:：、]+|[,，;；:：、]+$/g, '');
+  return /[\u4e00-\u9fff]/.test(t) ? t : '';
+}
+
 /* ---------------- full word card ---------------- */
 function cardHTML(W, opts = {}) {
   const rec = P(W.id);
@@ -472,16 +485,17 @@ ${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${
     if (!S.spoke || S.spoke !== id + ':' + st) { S.spoke = id + ':' + st; TTS.say(W.w); }
   },
   options(W) {
-    const fs = firstSense(W);
-    const right = { pos: fs.pos, zh: fs.s.zh, ok: 1 };
+    let fs = firstSense(W), rz = '';
+    outer: for (const b of W.blocks) for (const x of b.senses) { const q = quizZh(x.zh); if (q) { fs = { pos: b.pos, s: x }; rz = q; break outer; } }
+    const right = { pos: fs.pos, zh: rz || fs.s.zh, ok: 1 };
     const seen = new Set([right.zh]);
     const out = [right];
     const cand = [];
     (W.near || []).forEach(n => { const r = DATA.byId[n[2]]; if (r) cand.push(r); });
     const same = DATA.index.filter(r => r[2] === fs.pos && r[0] !== W.id);
     for (let i = 0; i < 30 && same.length; i++) { const r = same[Math.floor(Math.random() * same.length)]; cand.push(DATA.byId[r[0]]); }
-    for (const c of cand) { if (out.length >= 4) break; if (c && c.z && !seen.has(c.z)) { seen.add(c.z); out.push({ pos: c.pos, zh: c.z, ok: 0 }); } }
-    while (out.length < 4) { const r = DATA.index[Math.floor(Math.random() * DATA.index.length)]; if (!seen.has(r[3])) { seen.add(r[3]); out.push({ pos: r[2], zh: r[3], ok: 0 }); } }
+    for (const c of cand) { if (out.length >= 4) break; const z = c && quizZh(c.z); if (z && !seen.has(z)) { seen.add(z); out.push({ pos: c.pos, zh: z, ok: 0 }); } }
+    for (let g = 0; out.length < 4 && g < 200; g++) { const r = DATA.index[Math.floor(Math.random() * DATA.index.length)]; const z = quizZh(r[3]); if (z && !seen.has(z) && r[0] !== W.id) { seen.add(z); out.push({ pos: r[2], zh: z, ok: 0 }); } }
     for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
     return out;
   },
