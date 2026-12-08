@@ -80,7 +80,7 @@ def parse_senses(body):
     parts, n, pos = [], 1, 0
     idxs = []
     while True:
-        m = re.compile(r'(?:^|(?<=\s)|(?<=[%s。；;]))%d(?:\.|、|\s)(?=\s*[^\d])' % (CJK, n)).search(body, pos)
+        m = re.compile(r'(?:(?:^|(?<=\s)|(?<=[%s。；;]))%d(?:\.|、|\s)(?=\s*[^\d])|(?:^|(?<=\s))%d(?=[%s（(〈【\[]))' % (CJK, n, n, CJK)).search(body, pos)
         if not m:
             break
         idxs.append(m)
@@ -233,6 +233,9 @@ def parse_rel(raw):
 def parse_en(raw):
     s = clean(raw)
     s = re.sub(r'\b(masculine|feminine|nautical term|figuratively|familiar|Americanism)\b', ' ', s)
+    s = re.sub(r'(?<![A-Za-z])[fm](?![A-Za-z])', ' ', s)
+    s = re.sub(r'\s+', ' ', s)
+    s = re.sub(r'\b(\w+)(?:\s+\1\b)+', r'\1', s)
     s = re.split(r'\s(?:1\.?\s|1 |transitive|intransitive|masculine|feminine|adjective|noun|adverb|verb|plural)', s)[0]
     items = []
     for w in s.split(','):
