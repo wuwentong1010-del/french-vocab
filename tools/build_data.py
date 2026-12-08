@@ -37,7 +37,8 @@ def cjk_tight(s):
 POS_RE = re.compile(
     r'(?:(?<=\s)|^|(?<=—))'
     r'((?:se |s\'|s’)[a-zàâçéèêëîïôûùüÿœ]+\s)?'
-    r'(v\.\s?t\.\s?indir\.?|v\.\s?pr\.\s?impers\.?|v\.\s?t\.?|v\.\s?i\.?|v\.\s?pr\.?|v\.\s?impers\.?|v\.'
+    r'((?:a|adj|pron|art|n|v|num)\.(?:\s?(?:indéf|déf|num|card|ord|inv|poss|dém|pers|rel|interr|pr|pl|sing|qualif|aux|dir|indir|ind|impers|m|f|t|i|p)\.){1,4}(?=\s)|'
+    r'v\.\s?t\.\s?indir\.?|v\.\s?pr\.\s?impers\.?|v\.\s?t\.?|v\.\s?i\.?|v\.\s?pr\.?|v\.\s?impers\.?|v\.'
     r'|n\.\s?m\.?\s?,\s?n\.\s?f\.?|n\.\s?m\.?\s?pl\.?|n\.\s?f\.?\s?pl\.?|n\.\s?m\.?\s?inv\.?|n\.\s?f\.?\s?inv\.?|n\.\s?m\.?|n\.\s?f\.?|n\.'
     r'|a\.\s?inv\.?|adj\.\s?inv\.?|a\.|adj\.|adv\.|prép\.|conj\.|interj\.|pron\.|num\.|art\.)'
     r'(?=\s*(?:\d|[%s（(\[〈【]|$))' % CJK)
@@ -49,6 +50,7 @@ def norm_pos(p):
     if not p.endswith('.'):
         p += '.'
     p = p.replace('adj.', 'a.') if p.startswith('adj.') else p
+    p = {'v.t.dir.': 'v.t.', 'v.t.ind.': 'v.t.indir.', 'n.m.sing.': 'n.m.', 'v.rp.': 'v.pr.'}.get(p, p)
     if re.match(r'n\.m\.?,n\.f\.?', p):
         p = 'n.m., n.f.'
     return p
@@ -60,6 +62,25 @@ POS_LABEL = {
     'n.m., n.f.': '阳性 / 阴性名词', 'a.': '形容词', 'a.inv.': '不变形容词', 'adv.': '副词', 'prép.': '介词',
     'conj.': '连词', 'interj.': '感叹词', 'pron.': '代词', 'num.': '数词', 'art.': '冠词', 'v.pr.impers.': '代词式无人称动词',
 }
+
+POS_PART = {'loc': '短语', 'indéf': '泛指', 'déf': '定', 'num': '数', 'card': '基数', 'ord': '序数', 'poss': '主有',
+            'dém': '指示', 'pers': '人称', 'rel': '关系', 'interr': '疑问', 'pr': '专有', 'qualif': '品质', 'aux': '助'}
+POS_HEAD = {'a': '形容词', 'adj': '形容词', 'pron': '代词', 'art': '冠词', 'n': '名词', 'v': '动词', 'num': '数词', 'adv': '副词',
+            'prép': '介词', 'conj': '连词', 'interj': '感叹词'}
+def pos_label(pos):
+    if pos in POS_LABEL:
+        return POS_LABEL[pos]
+    parts = [x for x in pos.split('.') if x]
+    if parts and parts[0] == 'loc' and len(parts) > 1:
+        return POS_HEAD.get(parts[1], '') + '短语' + ''.join(POS_PART.get(x, '') for x in parts[2:] if x in ('indéf',))
+    if not parts or parts[0] not in POS_HEAD:
+        return ''
+    mods = ''.join(POS_PART.get(x, '') for x in parts[1:])
+    tail = '（不变）' if 'inv' in parts else ''
+    g = '阳性' if 'm' in parts[1:] else '阴性' if 'f' in parts[1:] else ''
+    if parts[0] == 'a' and 'num' in parts and ('card' in parts or 'ord' in parts):
+        return ('基数' if 'card' in parts else '序数') + '形容词' + tail
+    return g + mods + POS_HEAD[parts[0]] + ('（复数）' if 'pl' in parts else '') + tail
 
 LAT = r"A-Za-zÀ-ÖØ-öø-ÿœŒæÆ"
 def split_pairs(text):
@@ -175,8 +196,16 @@ def parse_senses(body):
                 or re.search(r'类似的有|类似单词|^感叹词$|^\[人名\]', z))
     for x in senses:
         x['zh'] = re.sub(r'^性数不变\s*', '', x['zh'])
-    kept = [x for x in senses if x.get('lead') or not junk(x['zh'])]
+    kept = [x for x in senses if x.get('lead') or x.get('ex') or not junk(x['zh'])]
     return kept or senses
+
+LOC = re.compile(r"(?:(?<=[\s。！？])|^)([%s'’][^。！？%s\d]*?)\s*(loc\.\s?(?:[a-zé]+\.\s?){1,3})(?=\s*(?:\d|[%s（(\[〈【]|$))" % (LAT, CJK, CJK))
+class Mk:
+    def __init__(self, a, b, lead, pos):
+        self.a, self.b, self.g = a, b, (None, lead, pos)
+    def start(self): return self.a
+    def end(self): return self.b
+    def group(self, i): return self.g[i]
 
 def parse_zh(raw, word):
     s = clean(raw)
@@ -193,6 +222,15 @@ def parse_zh(raw, word):
     for m2 in POS2.finditer(s):
         if all(m2.start() >= m.end() or m2.end() <= m.start() for m in ms):
             ms.append(m2)
+    # locutions: "à même loc.adv. 直接" -> own block led by the phrase
+    for m3 in LOC.finditer(s):
+        if all(m3.start() >= m.end() or m3.end() <= m.start() for m in ms):
+            a, lead = m3.start(), m3.group(1)
+            cut = list(re.finditer(r'[.!?»]\s+(?=[%s])' % LAT, lead))
+            if cut:  # an untranslated example sentence sits before the phrase
+                a += cut[-1].end(); lead = lead[cut[-1].end():]
+            ms.append(Mk(a, m3.end(), lead.strip(' ,;'), m3.group(2)))
+    ms = [m for m in ms if not any(isinstance(o, Mk) and o.start() < m.start() < o.end() for o in ms)]
     ms.sort(key=lambda m: m.start())
     # keep only markers that are followed by CJK/number quickly (already in lookahead)
     if not ms:
@@ -208,8 +246,10 @@ def parse_zh(raw, word):
         senses = parse_senses(body)
         if not senses:
             continue
-        b = {'pos': pos, 'label': POS_LABEL.get(pos, ''), 'senses': senses}
-        if lead and lead != word and (lead.startswith('se ') or lead.startswith("s'")):
+        b = {'pos': pos, 'label': pos_label(pos), 'senses': senses}
+        if isinstance(m, Mk) and lead:
+            b['lead'] = lead
+        elif lead and lead != word and (lead.startswith('se ') or lead.startswith("s'")):
             b['lead'] = lead
         # merge consecutive identical pos
         blocks.append(b)
