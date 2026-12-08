@@ -478,6 +478,8 @@ const Books = {
     $app.querySelectorAll('[data-rs]').forEach(x => x.onclick = async () => {
       const b = B.list.find(y => y.id === x.dataset.rs);
       if (!await confirmBox(`重置「${b.name}」的学习进度？`, '这本书里所有单词回到未学习（收藏和笔记保留）。同一个单词若也在别的词书里，进度一起重置。此操作无法撤销。', '重置')) return;
+      const nLearned = bookIds(b).filter(id => PROG[id] && (PROG[id].s || PROG[id].st || PROG[id].due)).length;
+      if (!await confirmBox('再次确认：真的要重置吗？', `将清空 ${nLearned} 个单词的学习记录，重置后无法恢复。`, '确定重置', '再想想')) return;
       let n = 0; bookIds(b).forEach(id => { const r = PROG[id]; if (r && (r.s || r.st || r.due)) { saveProg(id, { s: 0, fav: r.fav, note: r.note }); n++; } });
       if (b.id === B.cur) LS.set('sess', null);
       toast(`已重置 ${n} 个单词`); this.render();
@@ -490,6 +492,7 @@ const Books = {
     $app.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => {
       const b = B.list.find(y => y.id === x.dataset.del);
       if (!await confirmBox(`删除「${b.name}」？`, '词书和其中自建的单词会被删除，单词的学习记录保留。此操作无法撤销。', '删除')) return;
+      if (!await confirmBox('再次确认：真的要删除吗？', `「${b.name}」删除后无法恢复。`, '确定删除', '再想想')) return;
       B.list = B.list.filter(y => y !== b);
       if (B.cur === b.id) { B.cur = 'main'; LS.set('sess', null); }
       const used = new Set(); B.list.forEach(y => bookIds(y).forEach(id => used.add(id)));
