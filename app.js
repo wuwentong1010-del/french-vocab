@@ -98,6 +98,8 @@ const TTS = {
   say(text) {
     if (!('speechSynthesis' in window) || !text) return;
     try {
+      // Safari (iOS/iPadOS 17+): mix with music instead of stopping it; ignored where unsupported
+      try { if (navigator.audioSession && navigator.audioSession.type !== 'ambient') navigator.audioSession.type = 'ambient'; } catch (e) { }
       speechSynthesis.cancel();
       if (!this.voice) this.pick();
       // read dictionary abbreviations in full (display text is unchanged)
