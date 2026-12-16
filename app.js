@@ -223,9 +223,12 @@ function quizZh(z) {
     .replace(/[\[〔【][^\]〕】]*[\]〕】]/g, '')
     .replace(/[（(][^）)]*[A-Za-zÀ-ÿœ~][^）)]*[）)]/g, '')
     .replace(/[①-⑳]/g, '')
+    .replace(/[\[［【〔«(（][^\]］】〕»)）]*$/, '')  // drop an unclosed bracket and what follows
     .replace(/[A-Za-zÀ-ÿœŒ'’~.+\-]+(?:[\s,]+[A-Za-zÀ-ÿœŒ'’~.+\-]+)*/g, ' ')
     .replace(/\s+/g, '')
     .replace(/^[,，;；:：、]+|[,，;；:：、]+$/g, '');
+  // grammar notes ("助动词用 avoir", "仅用第三人称") are not meanings
+  if (/助动词|变位|仅用|只用.{0,4}人称/.test(t)) return '';
   return /[\u4e00-\u9fff]/.test(t) ? t : '';
 }
 

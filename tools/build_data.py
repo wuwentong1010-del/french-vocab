@@ -193,7 +193,8 @@ def parse_senses(body):
     def junk(z):
         core = re.sub(r'[\[〈【（(][^\]〉】）)]*[\]〉】）)]', '', z).strip(' ;；,，。—')
         return (not re.search('[%s]' % CJK, core) or core.startswith('的')
-                or re.search(r'类似的有|类似单词|^感叹词$|^\[人名\]', z))
+                or re.search(r'类似的有|类似单词|^感叹词$|^\[人名\]', z)
+                or re.match(r'^\s*[\[［]?\s*(?:古变位|仅用第三人称|助动词用)', z))
     for x in senses:
         x['zh'] = re.sub(r'^性数不变\s*', '', x['zh'])
     kept = [x for x in senses if x.get('lead') or x.get('ex') or not junk(x['zh'])]
@@ -238,7 +239,17 @@ def expand_tilde(s, w):
         return out
     return re.sub(r"~([%s]*)" % LAT, rep, s)
 
+# whole-entry rewrites for layouts the parser can't read, e.g. convenir's "(1) + à … 1. 2. (2) + de … 1. 2." sub-groups
+RAW_FIX = {'convenir': [
+    (r'\(1\)\s*\+\s*à，\s*助动词用\s*avoir\s*1\.', '1. [+ à]'),
+    (r'2\.\s*适宜', '2. [+ à] 适宜'),
+    (r'\(2\)\s*\+\s*de,\s*助动词用\s*avoir\s*或\s*être\s*1\.\s*同意', '3. [+ de] 同意'),
+    (r'2\.\s*约定', '4. [+ de] 约定'),
+    (r'v\.\s*impers\.\s*il convient de \(\+ inf\. \), il convient que \(\+ subj\. \)\s*', 'v.impers. 1. [il convient de + inf. / que + subj.] '),
+]}
 def parse_zh(raw, word):
+    for a, b in RAW_FIX.get(word, []):
+        raw = re.sub(a, b, raw, count=1)
     s = expand_tilde(clean(raw), word)
     usage = []
     if '常见用法' in s:
