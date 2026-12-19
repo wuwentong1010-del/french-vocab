@@ -86,11 +86,19 @@ LAT = r"A-Za-zÀ-ÖØ-öø-ÿœŒæÆ"
 def split_pairs(text):
     """Split 'fr zh fr zh' text into (fr, zh) pairs."""
     pairs = []
+    # protect brackets that would cut a pair: a French alternative "siège avant [arrière] d'une automobile"
+    # and a Chinese note holding French "审判官 [与magistrat debout (检察官)相对]"
+    keep = []
+    def hold(m):
+        keep.append(m.group(0)); return chr(0xF0000 + len(keep) - 1)
+    text = re.sub(r"(?<=[%s] )\[[%s' ]+\](?= ?[%s])" % (LAT, LAT, LAT), lambda m: '\u2039' + m.group(0)[1:-1] + '\u203a', text)
+    text = re.sub(r"[\[［](?=[%s])[^\]］]*[%s][^\]］]*[\]］]" % (CJK, LAT), hold, text)
+    back = lambda t: re.sub('[\U000F0000-\U000FFFFF]', lambda m: keep[ord(m.group(0)) - 0xF0000], t).replace('\u2039', '[').replace('\u203a', ']')
     # tokens: french run starts with latin letter; chinese run starts with CJK or bracketed tag
-    pat = re.compile(r"([%s][%s0-9'’\-,;:.!?«»\"()/~…\s]*?)\s*((?:[\[〈【（(][^\]〉】）)]{0,12}[\]〉】）)]\s*)*[%s][^%s]*)" % (LAT, LAT, CJK, LAT))
+    pat = re.compile(r"([%s][%s0-9'’\-,;:.!?«»\"()/~…\u2039\u203a\s]*?)\s*((?:[\[〈【（(][^\]〉】）)]{0,12}[\]〉】）)]\s*)*[%s][^%s]*)" % (LAT, LAT, CJK, LAT))
     for m in pat.finditer(text):
-        fr = m.group(1).strip(' ,;:')
-        zh = m.group(2).strip()
+        fr = back(m.group(1).strip(' ,;:'))
+        zh = back(m.group(2).strip())
         zh = re.split(r'\s\d{1,2}\.\s', ' ' + zh)[0].strip() if re.search(r'\s\d{1,2}\.\s', zh) else zh
         if len(fr) >= 2 and '~' not in fr:
             pairs.append((fr, cjk_tight(zh).rstrip('：: ')))
