@@ -94,7 +94,7 @@ const TTS = {
     const vs = speechSynthesis.getVoices().filter(v => /^fr(-|_|$)/i.test(v.lang));
     const pref = ['Thomas', 'Amélie', 'Audrey', 'Aurélie', 'Google français', 'Marie'];
     // best first: neural / premium voices (Edge "Online (Natural)", macOS/iOS "Premium"/"Enhanced" downloads)
-    const hq = v => /Natural|Premium|Enhanced|amélioré|Neural/i.test(v.name);
+    const hq = v => /Natural|Premium|Enhanced|amélioré|Neural/i.test(v.name + ' ' + v.voiceURI);  // Safari puts "premium"/"enhanced" in voiceURI, not always in the name
     this.voice = vs.find(v => /fr-FR/i.test(v.lang) && hq(v)) || vs.find(v => /fr-FR/i.test(v.lang) && pref.some(p => v.name.includes(p))) || vs.find(v => /fr-FR/i.test(v.lang)) || vs[0] || null;
   },
   say(text) {
