@@ -15,7 +15,7 @@ const SVG = {
   home: '<svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8H4z"/></svg>',
   book: '<svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>',
 };
-const spkBtn = (text, small, then) => `<button class="spk${small ? ' s' : ''}" data-say="${esc(text)}"${then ? ` data-say2="${esc(then)}"` : ''} aria-label="发音">${SVG.spk}</button>`;
+const spkBtn = (text, small) => `<button class="spk${small ? ' s' : ''}" data-say="${esc(text)}" aria-label="发音">${SVG.spk}</button>`;
 
 /* ---------------- dates ---------------- */
 const pad = n => String(n).padStart(2, '0');
@@ -97,28 +97,24 @@ const TTS = {
     const hq = v => /Natural|Premium|Enhanced|amélioré|Neural/i.test(v.name + ' ' + v.voiceURI);  // Safari puts "premium"/"enhanced" in voiceURI, not always in the name
     this.voice = vs.find(v => /fr-FR/i.test(v.lang) && hq(v)) || vs.find(v => /fr-FR/i.test(v.lang) && pref.some(p => v.name.includes(p))) || vs.find(v => /fr-FR/i.test(v.lang)) || vs[0] || null;
   },
-  // speaks only when called from a click; then = a second text read right after (a phrase, then one example sentence)
-  say(text, then) {
+  say(text) {
     if (!('speechSynthesis' in window) || !text) return;
     try {
       // Safari (iOS/iPadOS 17+): mix with music instead of stopping it; ignored where unsupported
       try { if (navigator.audioSession && navigator.audioSession.type !== 'ambient') navigator.audioSession.type = 'ambient'; } catch (e) { }
       speechSynthesis.cancel();
       if (!this.voice) this.pick();
-      for (let t of [text, then]) {
-        if (!t) continue;
-        // read dictionary abbreviations in full (display text is unchanged)
-        t = t.replace(/\b(qqn|qn)\b\.?/g, "quelqu'un").replace(/\b(qqch|qch|qc)\b\.?/g, 'quelque chose').replace(/\bsb\b\.?/g, "quelqu'un").replace(/\bsth\b\.?/g, 'quelque chose');
-        const u = new SpeechSynthesisUtterance(t);
-        u.lang = 'fr-FR'; u.rate = 0.95; if (this.voice) u.voice = this.voice;
-        u.onstart = () => Fun.duck(true); u.onend = u.onerror = () => Fun.duck(false);  // background music gets quieter while a voice speaks
-        speechSynthesis.speak(u);
-      }
+      // read dictionary abbreviations in full (display text is unchanged)
+      text = text.replace(/\b(qqn|qn)\b\.?/g, "quelqu'un").replace(/\b(qqch|qch|qc)\b\.?/g, 'quelque chose').replace(/\bsb\b\.?/g, "quelqu'un").replace(/\bsth\b\.?/g, 'quelque chose');
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'fr-FR'; u.rate = 0.92; if (this.voice) u.voice = this.voice;
+      u.onstart = () => Fun.duck(true); u.onend = u.onerror = () => Fun.duck(false);  // background music gets quieter while a voice speaks
+      speechSynthesis.speak(u);
     } catch (e) { }
   },
 };
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => TTS.pick();
-document.addEventListener('click', e => { const b = e.target.closest('[data-say]'); if (b) { e.stopPropagation(); TTS.say(b.dataset.say, b.dataset.say2); } }, true);
+document.addEventListener('click', e => { const b = e.target.closest('[data-say]'); if (b) { e.stopPropagation(); TTS.say(b.dataset.say); } }, true);
 
 /* ---------------- sync (Supabase) ---------------- */
 let SB = null, USER = null;
@@ -207,9 +203,7 @@ function shortMeaning(W, n = 2) {
 }
 // every example of a sense: [fr, zh] or [fr, zh, 1] for AI-written ones
 const exList = s => s.xs ? s.xs : s.x ? [s.ai ? [s.x[0], s.x[1], 1] : s.x] : [];
-// a full sentence (same test as the data builder); a phrase's speaker also reads one sentence of the same meaning
-const isSentence = fr => { fr = String(fr).trim(); const w = fr.split(/\s+/).length; return (w >= 3 && /[.!?…]\s*[»"”)]?$/.test(fr) && (/^[«"“(—\-\s]*[A-ZÀ-ÝÉÈÊÔÎÇŒ]/.test(fr) || w >= 4)) || (/^(?:je|j'|tu|il|elle|on|nous|vous|ils|elles|c'|ce|ça|cela) /i.test(fr) && w >= 4); };
-const exHTML = (e, i, all) => `<div class="ex">${spkBtn(e[0], 1, !isSentence(e[0]) && all ? (all.find(x => isSentence(x[0])) || [])[0] : '')}<div class="t"><span class="fr">${esc(e[0])}${e[2] ? '<span class="aitag">AI生成</span>' : ''}</span><span class="cz">${esc(e[1])}</span></div></div>`;
+const exHTML = e => `<div class="ex">${spkBtn(e[0], 1)}<div class="t"><span class="fr">${esc(e[0])}${e[2] ? '<span class="aitag">AI生成</span>' : ''}</span><span class="cz">${esc(e[1])}</span></div></div>`;
 function sentenceFor(W) {
   const c = [];
   W.blocks.forEach(b => b.senses.forEach(s => exList(s).forEach(e => c.push(e))));
@@ -599,7 +593,7 @@ const WordView = {
       if (prevView === 'fav' || prevView === 'lib') Lib.render(prevView); else Home.render();
     };
     setBody(''); KEYS = e => { if (e.key === 'Escape') close(); };
-    draw();
+    draw(); TTS.say(W.w);
   },
 };
 
@@ -705,6 +699,7 @@ ${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${
       else { if (/^[1-4]$/.test(e.key)) this.pick(+e.key - 1); else if (e.key === '0') this.answer('no'); }
       if (e.key === 'Escape') document.getElementById('sb').click();
     };
+    if (!S.spoke || S.spoke !== id + ':' + st) { S.spoke = id + ':' + st; TTS.say(W.w); }
   },
   options(W) {
     let fs = firstSense(W), rz = '';
@@ -839,6 +834,7 @@ const Spell = {
     document.getElementById('pb').onclick = () => { Session.persist(); Home.render(); };
     document.getElementById('pq').onclick = async () => { if (await confirmBox('确定放弃拼写测试吗？', '放弃后将无法继续拼写本组单词。', '放弃')) { S.phase = 'end'; Session.persist(); Session.finish(); } };
     KEYS = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+    if (sp.spoke !== id + ':' + sp.round + ':' + sp.retype) { sp.spoke = id + ':' + sp.round + ':' + sp.retype; TTS.say(W.w); }
   },
   diff(typed, word) {
     // LCS-based colouring of the correct word: green = typed right, red = missed/wrong
