@@ -108,6 +108,7 @@ const TTS = {
       text = text.replace(/\b(qqn|qn)\b\.?/g, "quelqu'un").replace(/\b(qqch|qch|qc)\b\.?/g, 'quelque chose').replace(/\bsb\b\.?/g, "quelqu'un").replace(/\bsth\b\.?/g, 'quelque chose');
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'fr-FR'; u.rate = 0.92; if (this.voice) u.voice = this.voice;
+      u.onstart = () => Fun.duck(true); u.onend = u.onerror = () => Fun.duck(false);  // background music gets quieter while a voice speaks
       speechSynthesis.speak(u);
     } catch (e) { }
   },
@@ -352,6 +353,7 @@ const Home = {
  </div>
  <div class="go"><button class="btn p" id="goLearn"${left ? '' : ' disabled'}>${learnLabel}</button><button class="btn" id="goRev"${c.due || (saved && saved.type === 'review') ? '' : ' disabled'}>${revLabel}</button></div>
 </div>
+${Fun.homeHTML()}
 <div class="lbl">学 习 设 置</div>
 <div class="box set">
  <div class="row"><div class="l">每日新词<small>预计学完日期随之更新</small></div><div class="stp"><button id="dm">−</button><b>${SET.dailyNew}</b><button id="dp">+</button></div></div>
@@ -363,6 +365,7 @@ const Home = {
     document.getElementById('dm').onclick = () => { SET.dailyNew = Math.max(5, SET.dailyNew - 5); saveSet(); this.render(); };
     document.getElementById('dp').onclick = () => { SET.dailyNew = Math.min(200, SET.dailyNew + 5); saveSet(); this.render(); };
     $app.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => { SET[sg.dataset.k] = +b.dataset.v; saveSet(); this.render(); }));
+    Fun.bind();
     document.getElementById('books').onclick = () => Books.render();
     document.getElementById('goLearn').onclick = () => Session.start('learn');
     document.getElementById('goRev').onclick = () => Session.start('review');
