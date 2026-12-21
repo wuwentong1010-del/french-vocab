@@ -217,3 +217,18 @@ body.hasnav{padding-bottom:calc(80px + var(--safe-b))}
 #modal .dlg.form label span{display:block;font-size:.75rem;color:var(--mute);margin-bottom:3px}
 #modal .dlg.form input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--rule);border-radius:4px;background:var(--paper);font:inherit;font-size:16px;color:var(--ink)}
 #modal .dlg.form .go{margin-top:16px}
+
+/* music & style pickers in the focused paper look (the comic look restyles them in comic.css) */
+html.paper .bgscene{display:none}
+.fun{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:12px}
+.pick{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;border:1px solid transparent;border-radius:4px;min-height:44px}
+.pick .ico{width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+.pick .ico svg{width:34px;height:34px}
+.pick .nm{font-size:.75rem;color:var(--mute);text-align:center;line-height:1.2}
+.pick.on{border-color:var(--ink)}.pick.on .nm{color:var(--ink)}
+.mctl{grid-column:1/-1;display:flex;align-items:center;gap:12px;margin-top:6px;padding-top:10px;border-top:1px dotted var(--rule)}
+.mbtn{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid var(--ink);border-radius:3px}
+.mbtn svg{width:14px;height:14px;fill:currentColor}
+.mbtn.on{background:var(--ink);color:var(--card)}
+#mvol{flex:1;accent-color:var(--ink)}
+#mvt{font-size:.85rem;color:var(--mute);min-width:40px;text-align:right}

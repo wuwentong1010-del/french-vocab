@@ -170,10 +170,20 @@ const Fun = (() => {
     document.body.prepend(d);
   }
 
+  /* ---------- look: comic (default) or the earlier focused paper style ---------- */
+  function applyStyle(st) {
+    const paper = st === 'paper';
+    const l = document.getElementById('comicCss'); if (l) l.disabled = paper;
+    document.documentElement.classList.toggle('paper', paper);
+    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = paper ? '#F5F0E6' : (THEMES.find(x => x.id === store.get('theme', 'lemon')) || THEMES[0]).bg;
+    store.set('style', paper ? 'paper' : 'comic');
+  }
+
   /* ---------- home panel ---------- */
   function homeHTML() {
-    const th = store.get('theme', 'lemon'), tk = M.track;
-    return `<div class="lbl">换 配 色</div><div class="box fun pal">${THEMES.map(t => `<button class="pick${t.id === th ? ' on' : ''}" data-theme="${t.id}" aria-pressed="${t.id === th}"><span class="ico" style="background:${t.bg}">${themeIcon(t.id)}</span><span class="nm">${t.name}</span></button>`).join('')}</div>
+    const th = store.get('theme', 'lemon'), tk = M.track, paper = store.get('style', 'comic') === 'paper';
+    return `<div class="lbl">画 风</div><div class="box set fun-st"><div class="row"><div class="l">界面风格<small>看久了眼花可以换成专注风格</small></div><div class="seg" id="stseg"><button class="${paper ? '' : 'on'}" data-st="comic">可爱漫画</button><button class="${paper ? 'on' : ''}" data-st="paper">专注纸感</button></div></div></div>
+${paper ? '' : `<div class="lbl">换 配 色</div><div class="box fun pal">${THEMES.map(t => `<button class="pick${t.id === th ? ' on' : ''}" data-theme="${t.id}" aria-pressed="${t.id === th}"><span class="ico" style="background:${t.bg}">${themeIcon(t.id)}</span><span class="nm">${t.name}</span></button>`).join('')}</div>`}
 <div class="lbl">换 音 乐</div><div class="box fun mus">${TRACKS.map(t => `<button class="pick${t.id === tk ? ' on' : ''}" data-track="${t.id}" aria-pressed="${t.id === tk}"><span class="ico">${trackIcon(t.id)}</span><span class="nm">${t.name}</span></button>`).join('')}
 <div class="mctl"><button id="mplay" class="mbtn" aria-label="播放或暂停"></button><input id="mvol" type="range" min="0" max="100" value="${Math.round(M.vol * 100)}" aria-label="音量"><span id="mvt">${Math.round(M.vol * 100)}%</span></div></div>`;
   }
@@ -194,12 +204,14 @@ const Fun = (() => {
       document.querySelectorAll('[data-track]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
       pop(b);
     });
+    document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { applyStyle(b.dataset.st); window.scrollTo(0, 0); if (typeof Home !== 'undefined') Home.render(); });
     const p = document.getElementById('mplay'); if (p) p.onclick = () => M.on ? M.stop() : M.play();
     const v = document.getElementById('mvol'); if (v) v.oninput = () => { M.setVol(v.value / 100); document.getElementById('mvt').textContent = v.value + '%'; };
     paint();
   }
 
   applyTheme(store.get('theme', 'lemon'));
+  applyStyle(store.get('style', 'comic'));
   if (document.body) scene(); else document.addEventListener('DOMContentLoaded', scene);
   return { homeHTML, bind, duck: on => M.duck(on) };
 })();
