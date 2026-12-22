@@ -14,14 +14,26 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Titan+One&family=Baloo+2:wght@400;500;600;700;800&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=34">
-<link rel="stylesheet" href="comic.css?v=34" id="comicCss">
+<link rel="stylesheet" href="app.css?v=35">
+<link rel="stylesheet" href="comic.css?v=35" id="comicCss">
+<script>
+/* apply the saved look before the first paint, so a refresh never flashes the default colours */
+(function () { try {
+  var g = function (k) { var v = localStorage.getItem('mots_fun_' + k); return v == null ? null : JSON.parse(v); };
+  var T = { lemon: ['#FFD02E', '#F6B91A', '#FFF3D6', '#F0483E', '#3DA5F5', '#4CBF5B', '#8E5BE8'], mint: ['#7FE0C3', '#62CFAE', '#EDFFF7', '#FF6B57', '#3DA5F5', '#3FB257', '#8E5BE8'],
+    berry: ['#FF9EC4', '#F584B1', '#FFF0F6', '#E8384F', '#8E5BE8', '#3FB257', '#3DA5F5'], sky: ['#8FD3FF', '#6DC0F7', '#F0F9FF', '#FF8A2B', '#F0483E', '#3FB257', '#8E5BE8'],
+    grape: ['#B9A0FF', '#A386F5', '#F6F1FF', '#8E5BE8', '#FF7EB3', '#3FB257', '#FF9A3C'] };
+  var t = T[g('theme')] || T.lemon, r = document.documentElement.style;
+  ['--bg', '--dot', '--panel', '--pri', '--sec', '--okc', '--alt'].forEach(function (k, i) { r.setProperty(k, t[i]); });
+  if (g('style') === 'paper') { document.documentElement.classList.add('paper'); document.getElementById('comicCss').disabled = true; }
+} catch (e) { } })();
+</script>
 </head>
 <body>
 <div id="app"><div class="boot">Mots</div></div>
 <div id="modal"></div>
 <script src="vendor/supabase.js"></script>
-<script src="fun.js?v=34"></script>
-<script src="app.js?v=34"></script>
+<script src="fun.js?v=35"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>

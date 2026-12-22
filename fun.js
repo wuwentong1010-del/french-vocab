@@ -132,10 +132,17 @@ const Fun = (() => {
     if (document.hidden) { if (M.timer) { clearInterval(M.timer); M.timer = null; } M.ctx.suspend(); }
     else if (M.on) { M.ctx.resume(); if (!M.timer) { M.next = M.ctx.currentTime + 0.08; M.timer = setInterval(() => M.schedule(), 40); } }
   });
-  // music never starts by itself: if it was on last time, the first tap anywhere starts it again
+  // after a refresh: music that was on starts again right away where the browser allows it,
+  // otherwise on the first tap or key press anywhere (browsers block sound before that)
+  const wake = e => {
+    if (!M.on || !M.ctx || M.ctx.state === 'running') return done();
+    if (e && e.target && e.target.closest && e.target.closest('#mplay')) return;  // the play button handles itself
+    M.ctx.resume().then(() => { if (M.ctx.state === 'running') done(); });
+  };
+  const done = () => { ['pointerdown', 'keydown', 'touchend'].forEach(t => document.removeEventListener(t, wake, true)); };
   if (store.get('on', false)) {
-    const once = () => { document.removeEventListener('pointerdown', once, true); if (store.get('on', false) && !M.on) M.play(); };
-    document.addEventListener('pointerdown', once, true);
+    M.play();
+    ['pointerdown', 'keydown', 'touchend'].forEach(t => document.addEventListener(t, wake, true));
   }
 
   const trackIcon = id => {
@@ -205,7 +212,7 @@ ${paper ? '' : `<div class="lbl">换 配 色</div><div class="box fun pal">${THE
       pop(b);
     });
     document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { const y = window.scrollY; applyStyle(b.dataset.st); if (typeof Home !== 'undefined') Home.render(); window.scrollTo(0, y); });
-    const p = document.getElementById('mplay'); if (p) p.onclick = () => M.on ? M.stop() : M.play();
+    const p = document.getElementById('mplay'); if (p) p.onclick = () => { if (M.on && M.ctx && M.ctx.state !== 'running') { M.ctx.resume(); done(); } else if (M.on) M.stop(); else M.play(); };
     const v = document.getElementById('mvol'); if (v) v.oninput = () => { M.setVol(v.value / 100); document.getElementById('mvt').textContent = v.value + '%'; };
     paint();
   }
