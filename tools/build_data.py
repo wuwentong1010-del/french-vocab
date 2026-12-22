@@ -220,6 +220,7 @@ class Mk:
 TILDE_FIX = {('licencier', '~sec'): 'licenciement sec'}
 TILDE_SUF = {'s', 'x', 'e', 'es', 'aux', 'ne', 'nes', 'le', 'les', 'te', 'tes', 'se', 'ses', 'ée', 'ées', 'é', 'és', 'ment'}
 def expand_tilde(s, w):
+    s = s.replace('～', '~')   # full-width tilde too: "le～Blanc"
     for (hw, a), b in TILDE_FIX.items():
         if hw == w:
             s = s.replace(a, b)
@@ -249,6 +250,14 @@ def expand_tilde(s, w):
 
 # whole-entry rewrites for layouts the parser can't read, e.g. convenir's "(1) + à … 1. 2. (2) + de … 1. 2." sub-groups
 RAW_FIX = {'mat': [(r'亚光的', '哑光的')],
+    'valet': [(r'\(纸牌中的\) J valet de pique', '(纸牌中的)J，杰克： valet de pique')],
+    'as': [(r'\(扑克的\)A un as de carreau', '(扑克的)A，幺点： un as de carreau')],
+    'tee-shirt': [(r'\(复数~s\) n\. m T恤衫', 'n. m. 圆领衫，体恤衫')],
+    'mars': [(r'M～n\. pr\. m\. ', 'n. pr. m. Mars ')],
+    'torrent': [(r'〈英〉BT资源', '〈英〉（网络下载的）种子资源，BT资源')],
+    'diabète': [(r'【医学】diabète \(sucré\) 糖尿病', '【医学】糖尿病： diabète sucré 糖尿病')],
+    'fissure': [(r'n\. f\. 裂缝，', 'n. f. 1. 裂缝，'), (r'攀援而上 \(推论的\)缺点， 弱点， 缺陷， 墨 ', '攀援而上 2. (推论的)缺点， 弱点， 缺陷： '),
+                (r'在您的示范中有缺陷', '您的论证中有缺陷')],
     'carrière': [(r'2\. donner carrière à un cheval 纵马奔驰 / donner carrière 〈转义〉放任, 听任, 任其自由 donner carrière à son imagination 任意想象, se donner carrière',
                   '2. donner carrière 〈转义〉放任, 听任, 任其自由： donner carrière à un cheval 纵马奔驰 donner carrière à son imagination 任意想象 se donner carrière')], 'convenir': [
     (r'\(1\)\s*\+\s*à，\s*助动词用\s*avoir\s*1\.', '1. [+ à]'),
@@ -525,6 +534,19 @@ for W in words:
             if 3 <= len(fr0) <= 120 and fr0.lower() not in seen:
                 seen.add(fr0.lower()); cands.append((fr0, e[1]))
         s['ex'] = cands
+    # a meaning that is only a label ("【医学】", "[喻]") whose real meaning sits in the first example,
+    # written as the bare headword: "tirer" / "(la boule) 击中另一球", "Évangile" / "福音…"
+    for s in senses:
+        if s.get('lead') or not s['ex'] or re.search('[%s]' % CJK, re.sub(r'[\[〈【（(<［][^\]〉】）)>］]*[\]〉】）)>］]', '', s['zh'])):
+            continue
+        fr, zh = s['ex'][0]
+        if fr.lower() != W['w'].lower():
+            continue
+        m = re.match(r'^\s*[(（]([^)）]*[%s][^)）]*)[)）]\s*(.+)$' % LAT, zh)
+        if m:
+            s['zh'] = (s['zh'].strip() + m.group(2)).strip(); s['ex'][0] = (fr + ' ' + m.group(1), m.group(2))
+        elif re.search('[%s]' % CJK, zh):
+            s['zh'] = (s['zh'].strip() + zh).strip(); s['ex'].pop(0)
     # borrow sentences from the ex CSV whose translation shares words with the meaning:
     # first for senses with no example at all, then for senses that only have phrases
     for phase in (0, 1):
