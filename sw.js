@@ -1,5 +1,5 @@
-const V = 'mots-v30';
-const SHELL = ['./', 'index.html', 'app.css?v=30', 'comic.css?v=30', 'fun.js?v=30', 'app.js?v=30', 'vendor/supabase.js', 'manifest.webmanifest', 'data/index.json', 'data/meta.json', 'icons/icon-192.png'];
+const V = 'mots-v31';
+const SHELL = ['./', 'index.html', 'app.css?v=31', 'comic.css?v=31', 'fun.js?v=31', 'app.js?v=31', 'vendor/supabase.js', 'manifest.webmanifest', 'data/index.json', 'data/meta.json', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
