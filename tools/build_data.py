@@ -429,8 +429,17 @@ def conjugate(word, is_pr_only=False):
     else:
         base, ends = inf[:-2], ENDINGS['re']
     rows, changed = [], False
+    plain = lambda x: x.replace('î', 'i').replace('û', 'u')
     for i, f in enumerate(forms):
         e = ends[i]
+        # il/elle of -ir/-re/-oir verbs: same stem as je + "t"/"d" (obtien|t, par|t, naî|t, meu|t), or the je stem alone (prend, assied)
+        if i == 2 and not e and rows:
+            js = rows[0][1]
+            if f == js or (f[-1:] in 'td' and len(f) > 1 and plain(f[:-1]) == plain(js)):
+                stem, end = (f, '') if f == js else (f[:-1], f[-1])
+                hl = 1 if stem != base else 0
+                changed = changed or bool(hl)
+                rows.append([PRON[i], stem, end, hl]); continue
         if e and f.endswith(e):
             stem, end = f[:-len(e)], e
         else:
