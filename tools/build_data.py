@@ -460,7 +460,7 @@ def conjugate(word, is_pr_only=False):
     pp = next((x['c'][0] for x in part.get('participe-passé', []) if x.get('g') == 'm' and x.get('n') == 's'), None)
     ppr = next((x['c'][0] for x in part.get('participe-présent', [])), None)
     out = {'g': group, 'irr': group == 3 or changed, 'rows': rows, 'note': stem_note(base, rows)}
-    if pp and pp == forms[2]:   # gésir: no real past participle
+    if inf == 'gésir':   # no real past participle (verbecc returns the il form)
         pp = None
     if pp:
         reg = base + {1: 'é', 2: 'i'}.get(group, 'u')
