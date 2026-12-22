@@ -204,7 +204,7 @@ ${paper ? '' : `<div class="lbl">换 配 色</div><div class="box fun pal">${THE
       document.querySelectorAll('[data-track]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
       pop(b);
     });
-    document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { applyStyle(b.dataset.st); window.scrollTo(0, 0); if (typeof Home !== 'undefined') Home.render(); });
+    document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { const y = window.scrollY; applyStyle(b.dataset.st); if (typeof Home !== 'undefined') Home.render(); window.scrollTo(0, y); });
     const p = document.getElementById('mplay'); if (p) p.onclick = () => M.on ? M.stop() : M.play();
     const v = document.getElementById('mvol'); if (v) v.oninput = () => { M.setVol(v.value / 100); document.getElementById('mvt').textContent = v.value + '%'; };
     paint();

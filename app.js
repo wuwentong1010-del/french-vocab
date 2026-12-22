@@ -176,7 +176,7 @@ const Sync = {
 window.addEventListener('online', () => Sync.push());
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'hidden') Sync.push();
-  else if (USER && !SESSION) { const ch = await Sync.pull(); if (ch && VIEW === 'home') Home.render(); }
+  else if (USER && !SESSION) { const ch = await Sync.pull(); if (ch && VIEW === 'home') { const y = window.scrollY; Home.render(); window.scrollTo(0, y); } }
 });
 
 /* ---------------- helpers ---------------- */
@@ -362,9 +362,11 @@ ${Fun.homeHTML()}
 </div>
 <div class="acct">${USER ? `${esc(USER.email)} · ${esc(Sync.status || '同步中…')} · <button id="logout">退出登录</button>` : `仅本机保存 · <button id="login">登录以同步</button>`}</div>
 </div>${navHTML('home')}`;
-    document.getElementById('dm').onclick = () => { SET.dailyNew = Math.max(5, SET.dailyNew - 5); saveSet(); this.render(); };
-    document.getElementById('dp').onclick = () => { SET.dailyNew = Math.min(200, SET.dailyNew + 5); saveSet(); this.render(); };
-    $app.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => { SET[sg.dataset.k] = +b.dataset.v; saveSet(); this.render(); }));
+    // changing a setting redraws the page: keep the scroll position
+    const stay = () => { const y = window.scrollY; this.render(); window.scrollTo(0, y); };
+    document.getElementById('dm').onclick = () => { SET.dailyNew = Math.max(5, SET.dailyNew - 5); saveSet(); stay(); };
+    document.getElementById('dp').onclick = () => { SET.dailyNew = Math.min(200, SET.dailyNew + 5); saveSet(); stay(); };
+    $app.querySelectorAll('.seg[data-k]').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => { SET[sg.dataset.k] = +b.dataset.v; saveSet(); stay(); }));
     Fun.bind();
     document.getElementById('books').onclick = () => Books.render();
     document.getElementById('goLearn').onclick = () => Session.start('learn');

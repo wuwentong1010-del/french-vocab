@@ -248,7 +248,7 @@ def expand_tilde(s, w):
     return re.sub(r"~([%s]*)" % LAT, rep, s)
 
 # whole-entry rewrites for layouts the parser can't read, e.g. convenir's "(1) + à … 1. 2. (2) + de … 1. 2." sub-groups
-RAW_FIX = {'convenir': [
+RAW_FIX = {'mat': [(r'亚光的', '哑光的')], 'convenir': [
     (r'\(1\)\s*\+\s*à，\s*助动词用\s*avoir\s*1\.', '1. [+ à]'),
     (r'2\.\s*适宜', '2. [+ à] 适宜'),
     (r'\(2\)\s*\+\s*de,\s*助动词用\s*avoir\s*或\s*être\s*1\.\s*同意', '3. [+ de] 同意'),
