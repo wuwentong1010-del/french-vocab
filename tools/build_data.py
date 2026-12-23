@@ -526,6 +526,34 @@ for W in words:
     def score(e):
         fr = e[0]
         return (0 if is_sentence(fr) else 1, 0 if stem in fr.lower() else 1, 0 if '[' not in e[1] else 1, 0 if len(fr.split()) >= 3 else 1, abs(len(fr) - 35))
+    # an "example" whose French side is only a grammar label is a meaning of its own: "pl. 滚球戏" → a sense led by "pl."
+    LABEL_ONLY = re.compile(r'^\(?(?:pl|sing|loc\.\s?(?:adv|adj|prép|conj|verb)|adj|adv|a|n|v\.\s?(?:t|i|pr)|au pl|vt|vi)\.?\)?$', re.I)
+    for b in W['blocks']:
+        newsenses = []
+        for s in b['senses']:
+            keep, extra = [], []
+            for e in s['ex']:
+                if LABEL_ONLY.match(e[0].strip()) and re.search('[%s]' % CJK, e[1]):
+                    extra.append({'zh': cjk_tight(e[1]).strip(' ;；,，'), 'lead': e[0].strip(), 'ex': []})
+                else:
+                    keep.append(e)
+            s['ex'] = keep
+            newsenses.append(s); newsenses.extend(extra)
+        b['senses'] = newsenses
+    # a writer's name left at the start of a translation: "(Aragon) 战前…（阿拉贡）" → dropped when the translation
+    # already names him at the end, otherwise moved there; an abbreviation in capitals ("(OMS)") goes back to the French
+    def fix_src(e):
+        fr, zh = e
+        m = re.match(r"^\s*[(（]([A-ZÀ-Ý][%s .'’\-]{1,30})[)）]\s*(.+)$" % LAT, zh)
+        if not m:
+            return e
+        name, rest = m.group(1).strip(), m.group(2)
+        if name.isupper():
+            return (fr.rstrip() + ' (' + name + ')', rest)
+        return (fr, rest if re.search(r'[（(][^)）]*[)）]\s*[。.!！]?\s*$', rest) else rest + '（' + name + '）')
+    for b in W['blocks']:
+        for s in b['senses']:
+            s['ex'] = [fix_src(tuple(e)) for e in s['ex']]
     senses = [s for b in W['blocks'] for s in b['senses']]
     for s in senses:
         cands, seen = [], set()
