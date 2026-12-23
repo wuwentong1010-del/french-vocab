@@ -107,7 +107,7 @@ const TTS = {
       // read dictionary abbreviations in full (display text is unchanged)
       text = text.replace(/\b(qqn|qn)\b\.?/g, "quelqu'un").replace(/\b(qqch|qch|qc)\b\.?/g, 'quelque chose').replace(/\bsb\b\.?/g, "quelqu'un").replace(/\bsth\b\.?/g, 'quelque chose');
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'fr-FR'; u.rate = 0.92; if (this.voice) u.voice = this.voice;
+      u.lang = 'fr-FR'; u.rate = 0.92;  // no u.voice: the system's own French voice (the one set in the OS) is used every time
       u.onstart = () => Fun.duck(true); u.onend = u.onerror = () => Fun.duck(false);  // background music gets quieter while a voice speaks
       speechSynthesis.speak(u);
     } catch (e) { }
