@@ -254,6 +254,7 @@ RAW_FIX = {'mat': [(r'亚光的', '哑光的')],
     'as': [(r'\(扑克的\)A un as de carreau', '(扑克的)A，幺点： un as de carreau')],
     'tee-shirt': [(r'\(复数~s\) n\. m T恤衫', 'n. m. 圆领衫，体恤衫')],
     'mars': [(r'M～n\. pr\. m\. ', 'n. pr. m. Mars ')],
+    'octobre': [(r'eg : Nous sommes en novembre\. .*?1er janvier ', '')],
     'torrent': [(r'〈英〉BT资源', '〈英〉（网络下载的）种子资源，BT资源')],
     'diabète': [(r'【医学】diabète \(sucré\) 糖尿病', '【医学】糖尿病： diabète sucré 糖尿病')],
     'fissure': [(r'n\. f\. 裂缝，', 'n. f. 1. 裂缝，'), (r'攀援而上 \(推论的\)缺点， 弱点， 缺陷， 墨 ', '攀援而上 2. (推论的)缺点， 弱点， 缺陷： '),
@@ -266,9 +267,13 @@ RAW_FIX = {'mat': [(r'亚光的', '哑光的')],
     (r'2\.\s*约定', '4. [+ de] 约定'),
     (r'v\.\s*impers\.\s*il convient de \(\+ inf\. \), il convient que \(\+ subj\. \)\s*', 'v.impers. 1. [il convient de + inf. / que + subj.] '),
 ]}
+# month and weekday lists written Chinese first ("二月février 三月mars", "星期二Mardi"): turn them into "février 二月"
+CAL_LIST = re.compile(r'((?:[一二三四五六七八九十]{1,3}月)|(?:星期[一二三四五六日天]))\s*(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(?=[\s，,。]|$)', re.I)
 def parse_zh(raw, word):
     for a, b in RAW_FIX.get(word, []):
         raw = re.sub(a, b, raw, count=1)
+    raw = raw.replace('星期日Dimanche 前面不用冠词', '星期日Dimanche ')
+    raw = CAL_LIST.sub(lambda m: ' %s %s ' % (m.group(2), m.group(1)), raw)
     s = expand_tilde(clean(raw), word)
     usage = []
     if '常见用法' in s:
