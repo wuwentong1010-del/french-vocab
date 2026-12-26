@@ -41,7 +41,7 @@ POS_RE = re.compile(
     r'v\.\s?t\.\s?indir\.?|v\.\s?pr\.\s?impers\.?|v\.\s?t\.?|v\.\s?i\.?|v\.\s?pr\.?|v\.\s?impers\.?|v\.'
     r'|n\.\s?m\.?\s?,\s?n\.\s?f\.?|n\.\s?m\.?\s?pl\.?|n\.\s?f\.?\s?pl\.?|n\.\s?m\.?\s?inv\.?|n\.\s?f\.?\s?inv\.?|n\.\s?m\.?|n\.\s?f\.?|n\.'
     r'|a\.\s?inv\.?|adj\.\s?inv\.?|a\.|adj\.|adv\.|prép\.|conj\.|interj\.|pron\.|num\.|art\.)'
-    r'(?=\s*(?:\d|[%s（(\[〈【]|$))' % CJK)
+    r'(?=\s*(?:\d|[%s（(\[〈【①-⑳⑴-⒇《［]|$))' % CJK)
 
 POS2 = re.compile(r"(?<=\s)()(n\.\s?[mf]\.|v\.\s?pr\.|v\.\s?i\.|v\.\s?t\.)(?=\s+[a-zà-ÿœ'])")
 
@@ -278,6 +278,13 @@ def parse_zh(raw, word):
     blocks = []
     s = re.sub(r'^((?:pl\.\s?~?\w*\s+)?)([mf])\.(?:sing\.)?(?=\s)', r'\1n.\2.', s)
     s = re.sub(r'(?:(?<=\s)|^)v([ti])\.(?=\s)', r'v.\1.', s)
+    # circled sense numbers "①有用的 ②可用的" / "⑴单一性" → "1. 2."
+    if not re.search(r'(?<![\d.])1\.\s', s):   # only when they are the entry's own numbering
+        s = re.sub('[①-⑳]', lambda m: ' %d. ' % (ord(m.group(0)) - 0x245F), s)
+        s = re.sub('[⑴-⒇]', lambda m: ' %d. ' % (ord(m.group(0)) - 0x2473), s)
+    # "a., n." / "a. n." / "adj. et n." / "n. m / adj.": an adjective also used as a noun → one adjective block
+    s = re.sub(r'(?:(?<=\s)|^)(a|adj)\.\s*(?:,|et)?\s*n\.(?:\s?[mf]\.?)?(?=\s)', r'\1.', s)
+    s = re.sub(r'^n\.\s?m\s?/\s?adj\.', 'a.', s)
     ms = list(POS_RE.finditer(s))
     # a gender / verb-type switch followed straight by a French phrase: "n. f. grosse légume 大人物"
     for m2 in POS2.finditer(s):
