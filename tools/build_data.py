@@ -66,7 +66,7 @@ POS_LABEL = {
 POS_PART = {'loc': '短语', 'indéf': '泛指', 'déf': '定', 'num': '数', 'card': '基数', 'ord': '序数', 'poss': '主有',
             'dém': '指示', 'pers': '人称', 'rel': '关系', 'interr': '疑问', 'pr': '专有', 'qualif': '品质', 'aux': '助'}
 POS_HEAD = {'a': '形容词', 'adj': '形容词', 'pron': '代词', 'art': '冠词', 'n': '名词', 'v': '动词', 'num': '数词', 'adv': '副词',
-            'prép': '介词', 'conj': '连词', 'interj': '感叹词'}
+            'prép': '介词', 'conj': '连词', 'interj': '感叹词', 'impers': '无人称'}
 def pos_label(pos):
     if pos in POS_LABEL:
         return POS_LABEL[pos]
@@ -208,7 +208,7 @@ def parse_senses(body):
     kept = [x for x in senses if x.get('lead') or x.get('ex') or not junk(x['zh'])]
     return kept or senses
 
-LOC = re.compile(r"(?:(?<=[\s。！？])|^)([%s'’][^。！？%s\d]*?)\s*(loc\.\s?(?:[a-zé]+\.\s?){1,3})(?=\s*(?:\d|[%s（(\[〈【]|$))" % (LAT, CJK, CJK))
+LOC = re.compile(r"(?:(?<=[\s。！？])|^)([%s'’][^。！？%s\d]*?)\s*(loc\.\s?(?:[a-zé]+\.\s?){1,3})(?=\s*(?:\d|[%s（(\[〈【①-⑳]|$))" % (LAT, CJK, CJK))
 class Mk:
     def __init__(self, a, b, lead, pos):
         self.a, self.b, self.g = a, b, (None, lead, pos)
@@ -254,6 +254,7 @@ RAW_FIX = {'mat': [(r'亚光的', '哑光的')],
     'as': [(r'\(扑克的\)A un as de carreau', '(扑克的)A，幺点： un as de carreau')],
     'tee-shirt': [(r'\(复数~s\) n\. m T恤衫', 'n. m. 圆领衫，体恤衫')],
     'mars': [(r'M～n\. pr\. m\. ', 'n. pr. m. Mars ')],
+    'lors': [(r'adv．', 'adv.')],
     'transaction': [(r'meil-leur', 'meilleur'), (r'2\. \[多用 pl\.\] ', '2. [多用 pl.] 交易 ')],
     'octobre': [(r'eg : Nous sommes en novembre\. .*?1er janvier ', '')],
     'torrent': [(r'〈英〉BT资源', '〈英〉（网络下载的）种子资源，BT资源')],
@@ -293,6 +294,13 @@ def parse_zh(raw, word):
     # "a., n." / "a. n." / "adj. et n." / "n. m / adj.": an adjective also used as a noun → one adjective block
     s = re.sub(r'(?:(?<=\s)|^)(a|adj)\.\s*(?:,|et)?\s*n\.(?:\s?[mf]\.?)?(?=\s)', r'\1.', s)
     s = re.sub(r'^n\.\s?m\s?/\s?adj\.', 'a.', s)
+    # "pour lors adv. [短语] 当时" / "lors que [连词短语] 当…时": a phrase entry → locution block led by the phrase
+    LOCMAP = {'[连词短语]': 'loc.conj.', '[感叹词短语]': 'loc.interj.', '[无人称短语]': 'loc.impers.'}
+    def _loc(m):   # leave numbered phrase senses ("14. si ~ que [连词短语]") as they are
+        if re.search(r'(?:^|\s)\d+\.\s+[^%s\d]{1,40}$' % CJK, s[:m.start()]):
+            return m.group(0)
+        return 'loc.%s.' % m.group(1) if m.group(1) else LOCMAP[m.group(0)]
+    s = re.sub(r'(?<=\s)(?:(adv|prép|a|conj)\.\s*\[短语\]|\[(?:连词|感叹词|无人称)短语\])', _loc, s)
     ms = list(POS_RE.finditer(s))
     # a gender / verb-type switch followed straight by a French phrase: "n. f. grosse légume 大人物"
     for m2 in POS2.finditer(s):
@@ -791,3 +799,5 @@ import merge_ai_examples
 merge_ai_examples.run(out)
 import forms
 forms.run(out)
+import label_meanings
+label_meanings.run(out)
