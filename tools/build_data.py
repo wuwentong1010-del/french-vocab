@@ -272,6 +272,8 @@ CAL_LIST = re.compile(r'((?:[一二三四五六七八九十]{1,3}月)|(?:星期[
 def parse_zh(raw, word):
     for a, b in RAW_FIX.get(word, []):
         raw = re.sub(a, b, raw, count=1)
+    # a Chinese note opened with "[" and never closed ("[意即…不会来的。 J'attends…"): close it before the next French sentence
+    raw = re.sub(r'\[([^\]\[()（）]*?[\u4e00-\u9fff][^\]\[()（）]*?[。！？])(?=\s+[A-ZÀ-Ý])', r'[\1]', raw)
     raw = raw.replace('星期日Dimanche 前面不用冠词', '星期日Dimanche ')
     raw = CAL_LIST.sub(lambda m: ' %s %s ' % (m.group(2), m.group(1)), raw)
     s = expand_tilde(clean(raw), word)
