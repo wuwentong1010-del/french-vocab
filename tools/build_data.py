@@ -102,6 +102,14 @@ def split_pairs(text):
         zh = re.split(r'\s\d{1,2}\.\s', ' ' + zh)[0].strip() if re.search(r'\s\d{1,2}\.\s', zh) else zh
         if len(fr) >= 2 and '~' not in fr:
             pairs.append((fr, cjk_tight(zh).rstrip('：: ')))
+    # "面拖的 —" : a "—" that only separates the next part of speech
+    pairs = [(f, re.sub(r'\s*—\s*$', '', z)) for f, z in pairs]
+    # "又陡又窄的楼梯 [用作appos.]" : a usage label that introduces the NEXT example → move it there
+    for i in range(len(pairs) - 1):
+        m = re.search(r'\s*(\[用作[^\]]*\])\s*$', pairs[i][1])
+        if m and m.start() > 0:
+            pairs[i] = (pairs[i][0], pairs[i][1][:m.start()])
+            pairs[i + 1] = (pairs[i + 1][0], m.group(1) + ' ' + pairs[i + 1][1])
     return pairs
 
 GAP = re.compile(r'(?<=[%s）\]】〉]) +(?=[%s\[〈【（(])' % (CJK, CJK))
@@ -413,6 +421,7 @@ def parse_en(raw):
     s = clean(raw)
     s = re.sub(r'\b(masculine|feminine|nautical term|figuratively|familiar|Americanism)\b', ' ', s)
     s = re.sub(r'(?<![A-Za-z])[fm](?![A-Za-z])', ' ', s)
+    s = re.sub(r'[.,]?\s+-(?:e|ère|euse|rice|ive|ienne|enne|onne|ne|le|te|se|sse|ée)\b\.?', ' ', s)   # "miller. -ère": leftover feminine ending
     s = re.sub(r'\s+', ' ', s)
     s = re.sub(r'\b(\w+)(?:\s+\1\b)+', r'\1', s)
     s = re.split(r'\s(?:1\.?\s|1 |transitive|intransitive|masculine|feminine|adjective|noun|adverb|verb|plural)', s)[0]
