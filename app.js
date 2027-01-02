@@ -785,13 +785,17 @@ ${sent ? `<div class="qex">${spkBtn(sent[0], 1)}<div>${boldWord(sent[0], W.w)}${
     } else {
       const grade = f.bad ? 0 : f.mz ? 1 : 2;
       let ivl = r.ivl || 1, ef = r.ef || 2.5;
-      if (r.reps === 0 || !r.reps) ivl = grade === 2 ? 7 : grade === 1 ? 3 : 1;
-      else if (grade === 2) ivl = Math.round(Math.max(ivl, 1) * ef);
+      // 认识 ladder 1 → 3 → 7 → 15 → 30 → 60 → 已掌握; a saved interval (jittered, or from the old x2.5 curve) snaps to its nearest rung first
+      const LAD = [1, 3, 7, 15, 30, 60];
+      const rung = v => LAD.reduce((b, x, i) => Math.abs(Math.log(v / x)) < Math.abs(Math.log(v / LAD[b])) ? i : b, 0);
+      let done = false;
+      if (r.reps === 0 || !r.reps) ivl = grade === 2 ? 3 : grade === 1 ? 2 : 1;
+      else if (grade === 2) { const k = rung(Math.max(ivl, 1)) + 1; if (k < LAD.length) ivl = LAD[k]; else if ((r.reps || 0) >= 4) { done = true; ivl = 120; } else ivl = 60; }
       else if (grade === 1) { ivl = Math.max(2, Math.round(Math.max(ivl, 1) * 1.2)); ef = Math.max(1.3, ef - 0.15); }
       else { ivl = 1; ef = Math.max(1.3, ef - 0.2); r.lap = (r.lap || 0) + 1; }
-      if (ivl > 4) ivl = Math.round(ivl * (0.9 + Math.random() * 0.2));
+      if (ivl > 4 && !done) ivl = Math.round(ivl * (0.9 + Math.random() * 0.2));
       Object.assign(r, { ivl, ef, reps: (r.reps || 0) + 1, due: addDays(td, ivl), lr: td });
-      if (ivl > 100) r.s = 3;
+      if (done || ivl > 100) r.s = 3;
       logDay('r');
     }
     saveProg(id, r);
